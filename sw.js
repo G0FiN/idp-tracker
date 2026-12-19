@@ -1,13 +1,13 @@
-const CACHE_NAME = 'idp-tracker-v1.4.0';
+const CACHE_NAME = 'idp-tracker-v1.5.0';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=1.4.0',
-  './fx.css?v=1.4.0',
-  './app.js?v=1.4.0',
-  './fx.js?v=1.4.0',
-  './install.js?v=1.4.0',
-  './updates.js?v=1.4.0',
+  './styles.css?v=1.5.0',
+  './fx.css?v=1.5.0',
+  './app.js?v=1.5.0',
+  './fx.js?v=1.5.0',
+  './install.js?v=1.5.0',
+  './updates.js?v=1.5.0',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',

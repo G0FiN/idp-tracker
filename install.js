@@ -1,4 +1,4 @@
-/* idp-tracker-v1.4.0 */
+/* idp-tracker-v1.5.0 */
 // BL-009: full-screen invitation to install the app, shown only in a browser tab. Loaded after fx.js.
 // The script in the head of index.html decides whether it is needed (data-install) and keeps the app
 // hidden until this file has run, so the app does not flash before the screen.

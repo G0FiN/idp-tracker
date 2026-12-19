@@ -1,4 +1,4 @@
-/* idp-tracker-v1.4.0 */
+/* idp-tracker-v1.5.0 */
 .switch-row { display: flex; justify-content: space-between; align-items: center; }
 .switch { position: relative; width: 56px; height: 32px; border: 0; border-radius: 99px; background: var(--raised); }
 .switch[aria-checked="true"] { background: var(--accent); }

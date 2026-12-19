@@ -4,6 +4,11 @@ What changed in IDP Tracker, for the people who use it. Newest first, one short 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-19
+
+### Changed
+- Close any window by tapping outside it, with Back on the phone or Escape; if you made changes, the app asks before discarding them.
+
 ## [1.4.0] - 2026-12-19
 
 ### Added

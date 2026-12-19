@@ -28,8 +28,8 @@
       setTimeout(() => { if ('install' in mark) mark.install = 'late'; }, 3000);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=1.4.0" />
-  <link rel="stylesheet" href="fx.css?v=1.4.0" />
+  <link rel="stylesheet" href="styles.css?v=1.5.0" />
+  <link rel="stylesheet" href="fx.css?v=1.5.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -317,6 +317,17 @@
     </div>
   </dialog>
 
+  <!-- BL-040: asked before a tap outside, Escape or Back would lose changes -->
+  <dialog id="discard-dialog" class="modal modal-small" aria-labelledby="discard-title">
+    <div class="modal-card">
+      <h3 id="discard-title">Discard your changes?</h3>
+      <div class="modal-actions">
+        <button id="discard-keep" type="button" class="secondary-btn">Keep editing</button>
+        <button id="discard-yes" type="button" class="primary-btn">Discard</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- BL-009: install screen -->
   <dialog id="install-dialog" class="install" aria-labelledby="install-title" aria-describedby="install-about">
     <div class="install-page">
@@ -360,9 +371,9 @@
     </div>
   </dialog>
 
-  <script src="app.js?v=1.4.0"></script>
-  <script src="fx.js?v=1.4.0"></script>
-  <script src="install.js?v=1.4.0" onerror="delete document.documentElement.dataset.install"></script>
-  <script src="updates.js?v=1.4.0"></script>
+  <script src="app.js?v=1.5.0"></script>
+  <script src="fx.js?v=1.5.0"></script>
+  <script src="install.js?v=1.5.0" onerror="delete document.documentElement.dataset.install"></script>
+  <script src="updates.js?v=1.5.0"></script>
 </body>
 </html>

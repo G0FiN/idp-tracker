@@ -1,4 +1,4 @@
-/* idp-tracker-v1.4.0 */
+/* idp-tracker-v1.5.0 */
 // Interaction effects. Loaded after app.js and hooks into its functions.
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const $ = (s) => document.querySelector(s);

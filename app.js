@@ -1,4 +1,4 @@
-/* idp-tracker-v1.4.0 */
+/* idp-tracker-v1.5.0 */
 const STORAGE_KEY = 'idp_tracker_items_v1';
 const SHEET_URL_KEY = 'idp_tracker_sheet_url_v1';
 const ENVS_KEY = 'idp_tracker_envs_v1';
@@ -874,6 +874,46 @@ editForm.addEventListener('submit', async (e) => {
   renderAll();
   await pushToSheet({ action: 'upsert', item });
 });
+
+// BL-040: a tap outside a dialog, Escape and the phone's Back act like Cancel. A dialog with changes asks first.
+const discardDialog = document.getElementById('discard-dialog');
+let discardThen = null;
+function closeOnOutside(dialog, isDirty, onClose) {
+  const close = () => { dialog.close(); if (onClose) onClose(); };
+  const requestClose = () => {
+    if (!isDirty()) { close(); return; }
+    discardThen = close;
+    discardDialog.showModal();
+  };
+  // Only a click that both starts and ends on the backdrop (outside the dialog's box) counts: selecting text never closes it
+  const outside = (e) => {
+    if (e.target !== dialog) return false;
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
+  dialog.addEventListener('pointerdown', (e) => { downOutside = outside(e); });
+  dialog.addEventListener('click', (e) => { if (downOutside && outside(e)) requestClose(); downOutside = false; });
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); requestClose(); });
+}
+closeOnOutside(discardDialog, () => false, () => { discardThen = null; }); // outside, Escape or Back = Keep editing
+document.getElementById('discard-keep').addEventListener('click', () => { discardDialog.close(); discardThen = null; });
+document.getElementById('discard-yes').addEventListener('click', () => {
+  const then = discardThen; discardThen = null; discardDialog.close(); if (then) then();
+});
+
+function editIsDirty() {
+  const item = items.find((i) => i.id === editingId);
+  if (!item) return false;
+  return document.getElementById('edit-title').value !== item.title || editUrl.value !== item.url
+    || document.getElementById('edit-notes').value !== item.notes || document.getElementById('edit-topic').value !== item.topic
+    || document.getElementById('edit-status').value !== item.status;
+}
+const envFields = (list) => JSON.stringify(list.map((e) => [e.id, e.name, e.url, e.token || '']));
+closeOnOutside(editDialog, editIsDirty);
+closeOnOutside(settingsDialog, () => envFields(envDraft) !== envFields(envState.list));
+closeOnOutside(importDialog, () => false);
+closeOnOutside(helpDialog, () => false);
 
 // Item actions
 async function updateItemStatus(id, newStatus) {
