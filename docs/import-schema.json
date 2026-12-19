@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IDP Tracker import file",
+  "description": "Either an object with an \"items\" list, or the list itself.",
+  "oneOf": [
+    { "$ref": "#/$defs/list" },
+    {
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "version": { "type": "integer" },
+        "exportedAt": { "type": "string" },
+        "environment": { "type": "string" },
+        "items": { "$ref": "#/$defs/list" }
+      }
+    }
+  ],
+  "$defs": {
+    "list": { "type": "array", "items": { "$ref": "#/$defs/item" } },
+    "item": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {
+        "id": { "type": "string", "description": "Optional. Generated when missing. Items with an id that already exists are skipped." },
+        "title": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "description": "Optional. Only http and https links are kept." },
+        "topic": { "type": "string", "description": "Optional. Empty becomes \"Other\". Capitalisation is matched to an existing topic." },
+        "status": { "enum": ["queued", "in_progress", "completed"], "description": "Optional. Default queued." },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time", "description": "Used only when status is completed." }
+      }
+    }
+  }
+}

@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#10141f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>IDP Tracker</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('idp_tracker_theme_v1') === 'light' ? 'light' : 'dark'; }
+    catch (_) { document.documentElement.dataset.theme = 'dark'; }
+  </script>
+  <script>
+    // BL-009: in a browser tab the install screen comes first. install.js shows it and removes this mark.
+    (() => {
+      const installed = navigator.standalone === true
+        || ['standalone', 'fullscreen', 'minimal-ui'].some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches);
+      let skipped = false;
+      try { skipped = sessionStorage.getItem('idp_tracker_install_skipped_v1') === '1'; } catch (_) {}
+      if (installed || skipped) return;
+      const mark = document.documentElement.dataset;
+      mark.install = '';
+      // Never leave the page blank: if install.js is stuck or broken, show the app anyway
+      setTimeout(() => { if ('install' in mark) mark.install = 'late'; }, 3000);
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=1.4.0" />
+  <link rel="stylesheet" href="fx.css?v=1.4.0" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div>
+        <div class="title-row">
+          <h1 class="app-title">IDP Tracker</h1>
+          <label class="env-wrap"><select id="env-select" class="env-select" aria-label="Environment"></select></label>
+        </div>
+        <p id="sync-status" class="sync-status">Local storage mode</p>
+      </div>
+      <div class="top-actions">
+        <button id="sync-btn" class="icon-btn" type="button" title="Sync with Google Sheets" aria-label="Sync"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+        <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- View 1: Feed -->
+      <section id="view-feed" class="view active" aria-label="Activity Feed">
+        <div class="section-header">
+          <h2>Active &amp; Up Next</h2>
+          <span id="feed-count" class="badge">0</span>
+        </div>
+        <div id="feed-list" class="card-list"></div>
+      </section>
+
+      <!-- View 2: Quick Add -->
+      <section id="view-add" class="view" aria-label="Add Activity">
+        <div class="section-header">
+          <h2>New Activity</h2>
+        </div>
+        <form id="add-form" class="card form-card">
+          <label class="field">
+            <span>Name / Title *</span>
+            <input id="input-title" type="text" placeholder="e.g., Atomic Habits summary" required />
+          </label>
+
+          <label class="field">
+            <span>Link (URL)</span>
+            <input id="input-url" type="url" pattern="https?://.+" title="A link that starts with http:// or https://" placeholder="https://..." />
+          </label>
+
+          <label class="field">
+            <span>Notes / Source</span>
+            <textarea id="input-notes" rows="2" placeholder="e.g., Book on shelf, podcast episode, or quick notes"></textarea>
+          </label>
+
+          <label class="field">
+            <span>Topic *</span>
+            <input id="input-topic" type="text" list="topic-suggestions" placeholder="e.g., Health, Tech, Mindset" required />
+            <datalist id="topic-suggestions">
+              <option value="Health"></option>
+              <option value="Tech"></option>
+              <option value="Mindset"></option>
+              <option value="Career"></option>
+              <option value="Finance"></option>
+            </datalist>
+          </label>
+
+          <label class="field">
+            <span>Initial Status</span>
+            <select id="input-status">
+              <option value="queued">To Do</option>
+              <option value="in_progress">Reading / Viewing</option>
+              <option value="completed">Completed</option>
+            </select>
+          </label>
+
+          <button type="submit" class="primary-btn">Save Activity</button>
+        </form>
+      </section>
+
+      <!-- View 3: Library -->
+      <section id="view-library" class="view" aria-label="Library and Topics">
+        <div class="section-header">
+          <h2>Library</h2>
+          <span id="library-count" class="badge">0</span>
+          <div class="search">
+            <button id="search-btn" type="button" class="icon-btn" aria-label="Search library"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg></button>
+            <input id="library-search" type="search" placeholder="Search" aria-label="Search library" tabindex="-1" />
+          </div>
+        </div>
+
+        <div class="filters">
+          <select id="filter-topic" aria-label="Filter by topic">
+            <option value="all">All Topics</option>
+          </select>
+          <select id="filter-status" aria-label="Filter by status">
+            <option value="all">All Statuses</option>
+            <option value="queued">To Do</option>
+            <option value="in_progress">Reading / Viewing</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+
+        <div id="library-list" class="card-list"></div>
+      </section>
+
+      <!-- View 4: Reports -->
+      <section id="view-reports" class="view" aria-label="Monthly IDP Report">
+        <div class="section-header">
+          <h2>IDP report</h2>
+          <button id="print-report-btn" type="button" class="primary-btn print-btn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Save PDF</button>
+        </div>
+
+        <p id="report-period" class="report-period"></p>
+        <p class="hint report-note">Completed activities count on the day they were completed, all others on the day they were added.</p>
+
+        <div class="segmented presets" role="group" aria-label="Report period">
+          <button type="button" data-preset="month">This month</button>
+          <button type="button" data-preset="last">Last month</button>
+          <button type="button" data-preset="quarter">3 months</button>
+          <button type="button" data-preset="all">All time</button>
+        </div>
+
+        <div class="report-controls">
+          <label class="field">
+            <span>From</span>
+            <input id="report-from" type="date" />
+          </label>
+          <label class="field">
+            <span>To</span>
+            <input id="report-to" type="date" />
+          </label>
+        </div>
+
+        <div class="card report-block summary">
+          <div class="summary-head">
+            <strong id="kpi-rate">0%</strong>
+            <span>completed, <b id="kpi-done">0</b> of <b id="kpi-total">0</b> activities</span>
+            <svg class="heart" viewBox="0 0 24 23" aria-hidden="true">
+              <clipPath id="heart-clip"><path d="M12 21C5 15.5 2 12 2 8a5 5 0 0 1 10-1.5A5 5 0 0 1 22 8c0 4-3 7.500-10 13z"/></clipPath>
+              <g clip-path="url(#heart-clip)"><g class="liquid"><path class="wave" d="M0 0q3-2 6 0t6 0 6 0 6 0 6 0 6 0V30H0z"/></g></g>
+              <path class="outline" d="M12 21C5 15.5 2 12 2 8a5 5 0 0 1 10-1.5A5 5 0 0 1 22 8c0 4-3 7.500-10 13z"/>
+            </svg>
+          </div>
+          <div id="report-split" class="stack" aria-hidden="true"></div>
+          <ul class="legend">
+            <li data-status="completed">Done</li>
+            <li data-status="in_progress">Reading <b id="kpi-progress">0</b></li>
+            <li data-status="queued">To do <b id="kpi-queued">0</b></li>
+          </ul>
+        </div>
+
+        <div class="card report-block">
+          <h3>By topic</h3>
+          <div id="report-topics" class="topic-bars"></div>
+        </div>
+
+        <div class="card report-block">
+          <h3>Last six months</h3>
+          <div class="chart-wrap"><div id="report-chart" class="months" role="img"></div><output id="chart-bubble" class="bubble"></output></div>
+        </div>
+
+        <div class="card report-block">
+          <h3>Activities in this period</h3>
+          <div id="report-items" class="report-items"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Main Navigation">
+      <button class="nav-btn active" data-view="feed" type="button" aria-current="page">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13h6l-1 8 9-11h-6z"/></svg>
+        <span>Feed</span>
+      </button>
+      <button class="nav-btn" data-view="add" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Add</span>
+      </button>
+      <button class="nav-btn" data-view="library" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M10 4v16M14 5l5 14"/></svg>
+        <span>Library</span>
+      </button>
+      <button class="nav-btn" data-view="reports" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>
+        <span>Reports</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Offers a version that came out while the app is open (updates.js) -->
+  <div id="update-bar" class="update-bar">
+    <p id="update-bar-text" role="status"></p>
+    <button id="update-bar-btn" type="button" class="primary-btn">Update</button>
+    <button id="update-bar-dismiss" type="button" class="icon-btn" aria-label="Dismiss"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+
+  <!-- Settings Modal -->
+  <dialog id="settings-dialog" class="modal">
+    <form id="settings-form" method="dialog" class="modal-card">
+      <h3>Appearance</h3>
+      <div class="switch-row"><span id="theme-label">Dark mode</span><button id="theme-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="theme-label"><i></i></button></div>
+
+      <hr class="divider" />
+
+      <h3>Environments</h3>
+      <p class="hint">
+        Each environment keeps its own activities. Add an Apps Script URL to back it up to its own Google Sheet; without a URL it stays on this device. If you set a TOKEN in the script, enter the same token here. Changes made offline are uploaded when the connection is back.
+      </p>
+      <div id="env-editor" class="env-editor"></div>
+      <button id="env-add-btn" type="button" class="secondary-btn">Add environment</button>
+
+      <hr class="divider" />
+
+      <h3>Local Backup (JSON)</h3>
+      <p class="hint">
+        Export your activities to a JSON file or restore from a previous backup.
+      </p>
+      <div class="backup-actions">
+        <button id="export-json-btn" type="button" class="secondary-btn">Export JSON</button>
+        <button id="import-json-btn" type="button" class="secondary-btn">Import JSON</button>
+        <input id="import-json-input" type="file" accept="application/json,.json" hidden />
+      </div>
+      <button id="import-help-btn" type="button" class="link-btn">Import file format</button>
+      <p id="backup-feedback" class="hint" aria-live="polite"></p>
+
+      <hr class="divider" />
+
+      <h3>About</h3>
+      <p id="about-version"></p>
+      <button id="update-check-btn" type="button" class="secondary-btn">Check for updates</button>
+      <button id="update-install-btn" type="button" class="secondary-btn" hidden>Update</button>
+      <p id="update-result" class="hint" aria-live="polite"></p>
+      <details id="whats-new" class="changelog">
+        <summary>What's new</summary>
+        <div id="changelog"></div>
+      </details>
+
+      <div class="modal-actions">
+        <button id="close-settings-btn" type="button" class="secondary-btn">Cancel</button>
+        <button type="submit" class="primary-btn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog" class="modal" aria-labelledby="import-title">
+    <div class="modal-card">
+      <h3 id="import-title"></h3>
+      <div id="import-body" aria-live="polite"></div>
+      <div class="modal-actions"><button id="import-ok" type="button" class="primary-btn">OK</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="edit-dialog" class="modal" aria-labelledby="edit-heading">
+    <form id="edit-form" class="modal-card">
+      <h3 id="edit-heading">Edit activity</h3>
+      <label class="field"><span>Title *</span><input id="edit-title" type="text" required /></label>
+      <label class="field"><span>Link (URL)</span><input id="edit-url" type="url" pattern="https?://.+" title="A link that starts with http:// or https://" placeholder="https://..." /></label>
+      <label class="field"><span>Notes / Source</span><textarea id="edit-notes" rows="2"></textarea></label>
+      <label class="field"><span>Topic *</span><input id="edit-topic" type="text" list="topic-suggestions" required /></label>
+      <label class="field"><span>Status</span>
+        <select id="edit-status">
+          <option value="queued">To Do</option>
+          <option value="in_progress">Reading / Viewing</option>
+          <option value="completed">Completed</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button id="edit-cancel" type="button" class="secondary-btn">Cancel</button>
+        <button type="submit" class="primary-btn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="help-dialog" class="modal" aria-labelledby="help-title">
+    <div class="modal-card">
+      <h3 id="help-title">Import file format</h3>
+      <p class="hint">A JSON file with a list of activities. Only <b>title</b> is required.</p>
+      <pre class="help-code">{
+  "items": [
+    {
+      "title": "System Design Primer",
+      "url": "https://github.com/...",
+      "topic": "Tech",
+      "status": "queued",
+      "notes": "optional"
+    }
+  ]
+}</pre>
+      <p class="hint">Status: queued, in_progress or completed. Rows with the same link (or the same title and topic) as an existing activity are skipped. Backups from Export JSON are valid.</p>
+      <p class="hint">Full contract, schema and an AI prompt: <a href="docs/import-contract.md" target="_blank" rel="noopener">docs/import-contract.md</a></p>
+      <div class="modal-actions"><button id="help-ok" type="button" class="primary-btn">Close</button></div>
+    </div>
+  </dialog>
+
+  <!-- BL-009: install screen -->
+  <dialog id="install-dialog" class="install" aria-labelledby="install-title" aria-describedby="install-about">
+    <div class="install-page">
+      <img class="install-icon" src="icon.svg" alt="" width="64" height="64" />
+      <h2 id="install-title" tabindex="-1">Install IDP Tracker</h2>
+      <div id="install-about" class="install-about">
+        <p>Track your development activities and learning resources in one place.</p>
+        <p>Installing also protects your data: a browser may delete the data of a site you rarely open.</p>
+      </div>
+
+      <div id="install-move" class="card install-move" hidden>
+        <h3>Take your activities with you</h3>
+        <p>The installed app starts empty. Before you install, continue in the browser and use <b>Settings → Export JSON</b>. Then use <b>Import JSON</b> in the installed app. To see these steps again, open this page in a new tab.</p>
+        <p id="install-move-envs" hidden>Export each environment separately.</p>
+      </div>
+
+      <div class="install-how" aria-live="polite">
+        <div id="install-ios" hidden>
+          <ol class="card install-steps">
+            <li>Tap <b>Share</b> <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 11H5v10h14V11h-3"/></svg> in Safari (it may be under <b>•••</b>).</li>
+            <li>Choose <b>Add to Home Screen</b>.</li>
+            <li>Tap <b>Add</b>.</li>
+          </ol>
+          <p class="hint">Opened from Slack? It cannot install there. Open this page in Safari first.</p>
+        </div>
+        <div id="install-menu" hidden>
+          <ol class="card install-steps">
+            <li>Open the browser menu.</li>
+            <li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>
+          </ol>
+          <p class="hint">Safari on a Mac: <b>File → Add to Dock</b>.</p>
+          <p class="hint">Opened from Slack, or no such option? Open this page in Chrome or Safari first.</p>
+        </div>
+        <p id="install-status" class="install-status"></p>
+      </div>
+
+      <div class="install-actions">
+        <button id="install-btn" type="button" class="primary-btn" hidden>Install</button>
+        <button id="install-skip" type="button" class="link-btn">Continue in browser</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js?v=1.4.0"></script>
+  <script src="fx.js?v=1.4.0"></script>
+  <script src="install.js?v=1.4.0" onerror="delete document.documentElement.dataset.install"></script>
+  <script src="updates.js?v=1.4.0"></script>
+</body>
+</html>

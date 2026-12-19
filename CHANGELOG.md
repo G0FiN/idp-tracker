@@ -1,0 +1,43 @@
+# Changelog
+
+What changed in IDP Tracker, for the people who use it. Newest first, one short line per change. The app shows the latest versions in **Settings → About**.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.4.0] - 2026-12-19
+
+### Added
+- Share a link from another app straight into the Add form (Android).
+- Long-press the app icon to add an activity or open Reports (Android).
+- When you open the app in a browser, it shows how to install it.
+- See the version and the latest changes in Settings, and check for updates there.
+- If a new version comes out while the app is open, a small bar offers it.
+
+### Fixed
+- The highlight in the bottom bar always follows the open tab.
+
+## [1.3.0] - 2026-12-19
+
+### Added
+- Edit an activity with the pencil button.
+- The app opens on the tab you used last.
+
+## [1.2.0] - 2026-12-18
+
+### Added
+- Environments keep separate sets of activities, for example Main and Test.
+- Changes made offline are uploaded when the connection returns.
+- Import explains what was added, skipped or fixed.
+
+### Changed
+- An activity marked Done turns green and folds away.
+- Hold the delete button to remove an activity.
+
+### Fixed
+- Reports count a completed activity on the day it was completed.
+
+## [1.0.0] - 2026-12-17
+
+### Added
+- First version: track activities, search the library, see reports and save them as PDF.
+- Dark and light themes, JSON backup and optional Google Sheets sync.

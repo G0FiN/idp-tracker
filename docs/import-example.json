@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "title": "System Design Primer",
+      "url": "https://github.com/donnemartin/system-design-primer",
+      "topic": "Tech",
+      "status": "in_progress",
+      "notes": "Chapters 1 to 4 first"
+    },
+    {
+      "title": "Radical Candor: giving feedback",
+      "topic": "Leadership"
+    },
+    {
+      "id": "course-2026-sql",
+      "title": "Advanced SQL course",
+      "url": "https://example.com/courses/sql?utm_source=newsletter",
+      "topic": "Tech",
+      "status": "completed",
+      "createdAt": "2026-10-01T09:00:00.000Z",
+      "completedAt": "2026-11-20T18:30:00.000Z"
+    }
+  ]
+}
