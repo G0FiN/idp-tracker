@@ -28,8 +28,8 @@
       setTimeout(() => { if ('install' in mark) mark.install = 'late'; }, 3000);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=1.6.0" />
-  <link rel="stylesheet" href="fx.css?v=1.6.0" />
+  <link rel="stylesheet" href="styles.css?v=1.7.0" />
+  <link rel="stylesheet" href="fx.css?v=1.7.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -37,7 +37,10 @@
       <div>
         <div class="title-row">
           <h1 class="app-title">IDP Tracker</h1>
-          <label class="env-wrap"><select id="env-select" class="env-select" aria-label="Environment"></select></label>
+          <div class="env-wrap">
+            <button id="env-switch" class="env-pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="env-menu"></button>
+            <ul id="env-menu" class="env-menu" role="listbox" aria-label="Environments" tabindex="-1" hidden></ul>
+          </div>
         </div>
         <p id="sync-status" class="sync-status">On this device only</p>
       </div>
@@ -144,6 +147,7 @@
           <button type="button" data-preset="last">Last month</button>
           <button type="button" data-preset="quarter">3 months</button>
           <button type="button" data-preset="all">All time</button>
+          <button type="button" data-preset="oneonone" hidden>Since last 1-1</button>
         </div>
 
         <div class="report-controls">
@@ -168,11 +172,23 @@
             </svg>
           </div>
           <div id="report-split" class="stack" aria-hidden="true"></div>
+          <div id="oneonone-compare" class="oneonone-compare" hidden></div>
           <ul class="legend">
             <li data-status="completed">Done</li>
             <li data-status="in_progress">Reading <b id="kpi-progress">0</b></li>
             <li data-status="queued">To do <b id="kpi-queued">0</b></li>
           </ul>
+        </div>
+
+        <div class="card report-block meetings-block">
+          <h3>1-1 meetings</h3>
+          <p class="hint">Only the date is kept. The report compares the time since the last 1-1 with the time before it.</p>
+          <ul id="meeting-list" class="meeting-list"></ul>
+          <form id="meeting-form" class="meeting-form">
+            <label class="field"><span>Date</span><input id="meeting-date" type="date" required /></label>
+            <button id="meeting-add" type="submit" class="secondary-btn">Add 1-1</button>
+          </form>
+          <p id="meeting-error" class="form-error" aria-live="polite"></p>
         </div>
 
         <div class="card report-block">
@@ -240,7 +256,6 @@
         Each environment keeps its own activities, for example Main and Test.
       </p>
       <div id="env-editor" class="env-editor"></div>
-      <button id="env-add-btn" type="button" class="secondary-btn">Add environment</button>
 
       <hr class="divider" />
 
@@ -379,11 +394,11 @@
     </div>
   </dialog>
 
-  <script src="config.js?v=1.6.0"></script>
-  <script src="app.js?v=1.6.0"></script>
-  <script src="sync.js?v=1.6.0"></script>
-  <script src="fx.js?v=1.6.0"></script>
-  <script src="install.js?v=1.6.0" onerror="delete document.documentElement.dataset.install"></script>
-  <script src="updates.js?v=1.6.0"></script>
+  <script src="config.js?v=1.7.0"></script>
+  <script src="app.js?v=1.7.0"></script>
+  <script src="sync.js?v=1.7.0"></script>
+  <script src="fx.js?v=1.7.0"></script>
+  <script src="install.js?v=1.7.0" onerror="delete document.documentElement.dataset.install"></script>
+  <script src="updates.js?v=1.7.0"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* idp-tracker-v1.6.0 */
+/* idp-tracker-v1.7.0 */
 const STORAGE_KEY = 'idp_tracker_items_v1';
 const ENVS_KEY = 'idp_tracker_envs_v1';
 const itemsKey = (id) => `idp_tracker_items_v2_${id}`;
@@ -93,9 +93,9 @@ const settingsBtn = document.getElementById('settings-btn');
 const settingsDialog = document.getElementById('settings-dialog');
 const settingsForm = document.getElementById('settings-form');
 const closeSettingsBtn = document.getElementById('close-settings-btn');
-const envSelect = document.getElementById('env-select');
+const envSwitch = document.getElementById('env-switch');
+const envMenu = document.getElementById('env-menu');
 const envEditor = document.getElementById('env-editor');
-const envAddBtn = document.getElementById('env-add-btn');
 const exportJsonBtn = document.getElementById('export-json-btn');
 const importJsonBtn = document.getElementById('import-json-btn');
 const importJsonInput = document.getElementById('import-json-input');
@@ -133,6 +133,18 @@ function localDay(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+// BL-017: dates of 1-1 meetings, per environment, newest first. Only the date is kept (and when it changed, for the sync).
+const meetingsKey = (envId) => `idp_tracker_oneonones_v1_${envId}`;
+const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+function loadMeetings(envId = envState.active) {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(meetingsKey(envId))) || []; } catch (_) {}
+  return (Array.isArray(list) ? list : []).filter((m) => m && typeof m.id === 'string' && isDay(m.date)).sort((a, b) => b.date.localeCompare(a.date));
+}
+function saveMeetings(list, envId = envState.active) {
+  return list.length ? store(meetingsKey(envId), JSON.stringify(list)) : (localStorage.removeItem(meetingsKey(envId)), true);
+}
+
 // Report period, current month by default
 const presetButtons = document.querySelectorAll('[data-preset]');
 let activePreset = 'month';
@@ -147,7 +159,9 @@ function setPreset(name) {
     quarter: [new Date(y, m - 2, 1), now],
     all: [null, now]
   };
-  const [from, to] = ranges[name];
+  const last = loadMeetings()[0];
+  if (name === 'oneonone' && last) ranges.oneonone = [new Date(`${last.date}T00:00`), now];
+  const [from, to] = ranges[name] || ranges.month;
   reportFrom.value = from ? localDay(from) : '';
   reportTo.value = localDay(to);
   activePreset = name;
@@ -250,6 +264,7 @@ filterStatus.addEventListener('change', renderLibrary);
 settingsBtn.addEventListener('click', () => {
   envBefore = envState.list.map((e) => ({ ...e }));
   envDraft = envState.list.map((e) => ({ ...e }));
+  envOpen = null;
   renderEnvEditor();
   renderAccount();
   backupFeedback.textContent = '';
@@ -395,12 +410,12 @@ settingsForm.addEventListener('submit', (e) => {
   // Only what was changed here is applied: a sync may have added or renamed environments while Settings were open
   const before = new Map(envBefore.map((env) => [env.id, env.name]));
   const removed = new Set(envBefore.filter((env) => !envDraft.some((d) => d.id === env.id)).map((env) => env.id));
-  const drafts = envDraft.map((d) => ({ id: d.id, name: d.name.trim() || 'Environment' })).filter((d) => before.get(d.id) !== d.name);
+  const drafts = envDraft.map((d) => ({ id: d.id, name: d.name.trim() || 'Environment', color: d.color })).filter((d) => before.get(d.id) !== d.name);
   const list = envState.list.filter((env) => !removed.has(env.id)).map((env) => ({ ...env }));
   drafts.forEach((d) => {
     const known = list.find((env) => env.id === d.id);
     if (known) known.name = d.name;
-    else list.push(d);
+    else list.push({ ...d, color: list.some((env) => env.color === d.color) ? nextColor(list) : d.color });
   });
   const seen = new Set();
   list.forEach((env) => {
@@ -411,6 +426,7 @@ settingsForm.addEventListener('submit', (e) => {
   });
   const old = new Map(envState.list.map((env) => [env.id, env.name]));
   const changes = [...[...removed].map((id) => ({ id, removed: true })), ...list.filter((env) => old.get(env.id) !== env.name)];
+  envOpen = null;
   removed.forEach(dropLocalEnv); // BL-049: its waiting and refused changes go too
   settingsDialog.close();
   setEnvironments(list);
@@ -432,11 +448,16 @@ function loadEnvState() {
         localStorage.removeItem('idp_tracker_sheet_url_v1');
         store(ENVS_KEY, JSON.stringify(raw));
       }
+      // BL-002: every environment has its own colour, given once in list order ("Main" gets the first)
+      if (raw.list.some((e) => !validColor(e.color))) {
+        raw.list = withColors(raw.list);
+        store(ENVS_KEY, JSON.stringify(raw));
+      }
       return raw;
     }
   } catch (_) {}
   // First run of this version: existing data becomes the "Main" environment
-  const main = { id: 'main', name: 'Main' };
+  const main = { id: 'main', name: 'Main', color: 0 };
   const legacy = localStorage.getItem(STORAGE_KEY);
   if (legacy) store(itemsKey(main.id), legacy);
   const state = { active: main.id, list: [main] };
@@ -450,6 +471,22 @@ function saveEnvState() {
 
 function activeEnv() {
   return envState.list.find((e) => e.id === envState.active) || envState.list[0];
+}
+
+// BL-002: 8 colours (styles.css, .env-c0 to .env-c7). The first one no other environment has; when all are used, they repeat
+// Function declarations only: loadEnvState() runs before the constants of this file exist
+function validColor(c) {
+  return Number.isInteger(c) && c >= 0 && c < 8;
+}
+function nextColor(list) {
+  const used = new Set(list.map((e) => e.color));
+  for (let c = 0; c < 8; c++) if (!used.has(c)) return c;
+  return list.length % 8;
+}
+function withColors(list) {
+  const out = [];
+  list.forEach((e) => out.push(validColor(e.color) ? e : { ...e, color: nextColor(out.filter((x) => validColor(x.color)).concat(list.filter((x) => validColor(x.color)))) }));
+  return out;
 }
 
 function newEnvId() {
@@ -475,18 +512,67 @@ function saveLocalItems() {
   store(itemsKey(activeEnv().id), JSON.stringify(items));
 }
 
-function renderEnvSelect() {
-  envSelect.replaceChildren(...envState.list.map((env) => {
-    const opt = document.createElement('option');
-    const waiting = account ? pendingCount(env.id) + failedCount(env.id) : 0;
-    opt.value = env.id;
-    opt.textContent = waiting ? `${env.name} (${waiting})` : env.name;
-    return opt;
-  }));
-  envSelect.value = envState.active;
+// BL-002: the switcher in the top bar is the app's own list, not the system picker
+function envLabel(env) {
+  const waiting = account ? pendingCount(env.id) + failedCount(env.id) : 0;
+  return waiting ? `${env.name} (${waiting})` : env.name;
+}
+function envDot(env) {
+  return el('span', `env-dot env-c${validColor(env.color) ? env.color : 0}`);
 }
 
-envSelect.addEventListener('change', () => setActiveEnv(envSelect.value));
+function renderEnvSwitcher() {
+  const active = activeEnv();
+  envSwitch.className = `env-pill env-c${validColor(active.color) ? active.color : 0}`;
+  envSwitch.dataset.id = active.id;
+  envSwitch.setAttribute('aria-label', `Environment: ${active.name}`);
+  envSwitch.replaceChildren(envDot(active), el('span', 'env-label', envLabel(active)), el('span', 'env-caret', '\u25BE'));
+  envMenu.replaceChildren(...envState.list.map((env) => {
+    const opt = el('li', `env-option env-c${validColor(env.color) ? env.color : 0}`);
+    opt.setAttribute('role', 'option');
+    opt.setAttribute('aria-selected', String(env.id === envState.active));
+    opt.tabIndex = -1;
+    opt.dataset.id = env.id;
+    opt.append(envDot(env), el('span', 'env-label', envLabel(env)));
+    return opt;
+  }));
+}
+
+function openEnvMenu() {
+  envMenu.hidden = false;
+  envSwitch.setAttribute('aria-expanded', 'true');
+  (envMenu.querySelector('[aria-selected="true"]') || envMenu.firstElementChild).focus();
+}
+function closeEnvMenu(focusPill) {
+  if (envMenu.hidden) return;
+  envMenu.hidden = true;
+  envSwitch.setAttribute('aria-expanded', 'false');
+  if (focusPill) envSwitch.focus();
+}
+function chooseEnv(opt) {
+  closeEnvMenu(true);
+  if (opt && opt.dataset.id !== envState.active) setActiveEnv(opt.dataset.id);
+}
+envSwitch.addEventListener('click', () => (envMenu.hidden ? openEnvMenu() : closeEnvMenu(false)));
+envSwitch.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' && envMenu.hidden) { e.preventDefault(); openEnvMenu(); }
+});
+envMenu.addEventListener('click', (e) => chooseEnv(e.target.closest('[role="option"]')));
+envMenu.addEventListener('keydown', (e) => {
+  const opts = [...envMenu.querySelectorAll('[role="option"]')];
+  const at = opts.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    opts[(at + (e.key === 'ArrowDown' ? 1 : opts.length - 1)) % opts.length].focus();
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault(); chooseEnv(opts[at]);
+  } else if (e.key === 'Escape') {
+    e.preventDefault(); closeEnvMenu(true);
+  } else if (e.key === 'Tab') closeEnvMenu(false);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!envMenu.hidden && !e.target.closest('.env-wrap')) closeEnvMenu(false);
+});
 
 // Another tab or window changed the same data
 window.addEventListener('storage', (e) => {
@@ -498,6 +584,8 @@ window.addEventListener('storage', (e) => {
   } else if (e.key === itemsKey(envState.active)) {
     items = loadLocalItems();
     renderAll();
+  } else if (e.key === meetingsKey(envState.active)) {
+    renderReport();
   } else if (e.key && (e.key.startsWith('idp_tracker_outbox_v1_') || e.key.startsWith('idp_tracker_failed_v1_'))) {
     updateSyncLabel();
   }
@@ -517,41 +605,85 @@ async function setActiveEnv(id) {
 let envDraft = [];
 let envBefore = [];
 
+// BL-002: Settings show the names; a tap opens the details (name, colour, Delete) in the same dialog.
+// Changes stay in the draft until Save, so Cancel and closing Settings keep working as before.
+let envOpen = null; // null: the list; an environment of the draft; or { isNew: true, ... } while creating one
+
 function renderEnvEditor() {
-  envEditor.replaceChildren(...envDraft.map((env) => {
-    const row = el('div', 'env-row');
-    const name = el('input', 'env-name');
-    name.value = env.name;
-    name.maxLength = 24;
-    name.placeholder = 'Name';
-    name.setAttribute('aria-label', 'Environment name');
-    name.addEventListener('input', () => { env.name = name.value; });
-    const remove = el('button', 'icon-btn');
-    remove.type = 'button';
-    remove.title = 'Remove environment';
-    remove.setAttribute('aria-label', `Remove ${env.name}`);
-    remove.disabled = envDraft.length === 1;
-    remove.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-    remove.addEventListener('click', () => {
-      let count = 0;
-      try { count = (JSON.parse(localStorage.getItem(itemsKey(env.id))) || []).length; } catch (_) {}
-      const waiting = pendingCount(env.id) + failedCount(env.id); // BL-049: failed uploads are lost too
-      const note = waiting ? ` ${waiting} change(s) not yet uploaded will be lost.` : '';
-      if (!window.confirm(`Remove "${env.name}" and its ${count} activities ${account ? 'from all your devices' : 'from this device'}?${note}`)) return;
-      envDraft = envDraft.filter((d) => d !== env);
-      renderEnvEditor();
-    });
-    row.append(name, remove);
+  if (envOpen) { renderEnvDetails(envOpen); return; }
+  const rows = envDraft.map((env) => {
+    const row = el('button', `env-item env-c${env.color}`);
+    row.type = 'button';
+    row.dataset.id = env.id;
+    row.append(envDot(env), el('span', 'env-label', env.name || 'Environment'), el('span', 'env-chevron', '\u203A'));
+    row.addEventListener('click', () => { envOpen = env; renderEnvEditor(); });
     return row;
-  }));
+  });
+  const add = el('button', 'env-item env-new', '+ New environment');
+  add.type = 'button';
+  add.id = 'env-new';
+  add.addEventListener('click', () => {
+    envOpen = { isNew: true, id: newEnvId(), name: '', color: nextColor(envDraft) };
+    renderEnvEditor();
+  });
+  envEditor.replaceChildren(...rows, add);
 }
 
-envAddBtn.addEventListener('click', () => {
-  envDraft.push({ id: newEnvId(), name: `Environment ${envDraft.length + 1}` });
-  renderEnvEditor();
-  const names = envEditor.querySelectorAll('.env-name');
-  names[names.length - 1].select();
-});
+function renderEnvDetails(env) {
+  const box = el('div', 'env-details');
+  const name = el('input', 'env-name');
+  name.id = 'env-name-input';
+  name.value = env.name;
+  name.maxLength = 24;
+  name.placeholder = 'Name';
+  name.setAttribute('aria-label', 'Environment name');
+  const label = el('label', 'field');
+  label.append(el('span', '', 'Name'), name);
+  const colour = el('p', 'env-colour');
+  colour.append(el('span', '', 'Colour'), envDot(env), el('span', 'hint', 'Given automatically'));
+  const actions = el('div', 'modal-actions env-detail-actions');
+  const back = () => { envOpen = null; renderEnvEditor(); envEditor.querySelector(`[data-id="${env.id}"]`)?.focus(); };
+  if (env.isNew) {
+    const cancel = el('button', 'secondary-btn', 'Cancel');
+    cancel.type = 'button'; cancel.id = 'env-cancel';
+    cancel.addEventListener('click', back);
+    const create = el('button', 'primary-btn', 'Create');
+    create.type = 'button'; create.id = 'env-create';
+    create.disabled = !name.value.trim();
+    name.addEventListener('input', () => { env.name = name.value; create.disabled = !name.value.trim(); });
+    create.addEventListener('click', () => {
+      if (!name.value.trim()) return;
+      envDraft.push({ id: env.id, name: name.value.trim(), color: env.color });
+      back();
+    });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create.click(); } });
+    actions.append(cancel, create);
+  } else {
+    name.addEventListener('input', () => { env.name = name.value; });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); back(); } });
+    if (envDraft.length > 1) {
+      const remove = el('button', 'secondary-btn danger-btn', 'Delete');
+      remove.type = 'button'; remove.id = 'env-delete';
+      remove.addEventListener('click', () => {
+        let count = 0;
+        try { count = (JSON.parse(localStorage.getItem(itemsKey(env.id))) || []).length; } catch (_) {}
+        const waiting = pendingCount(env.id) + failedCount(env.id); // BL-049: failed uploads are lost too
+        const note = waiting ? ` ${waiting} change(s) not yet uploaded will be lost.` : '';
+        if (!window.confirm(`Remove "${env.name}" and its ${count} activities ${account ? 'from all your devices' : 'from this device'}?${note}`)) return;
+        envDraft = envDraft.filter((d) => d !== env);
+        envOpen = null; renderEnvEditor();
+      });
+      actions.append(remove);
+    }
+    const done = el('button', 'secondary-btn', 'Back');
+    done.type = 'button'; done.id = 'env-back';
+    done.addEventListener('click', back);
+    actions.append(done);
+  }
+  box.append(label, colour, actions);
+  envEditor.replaceChildren(box);
+  name.focus();
+}
 
 // Editing an activity: title, link, topic, notes and status. Dates are kept (status changes update the completion date).
 const editDialog = document.getElementById('edit-dialog');
@@ -640,8 +772,10 @@ function editIsDirty() {
     || document.getElementById('edit-status').value !== item.status;
 }
 const envFields = (list) => JSON.stringify(list.map((e) => [e.id, e.name]));
+// A new environment typed but not created yet counts as a change too (BL-002)
+const envDirty = () => envFields(envDraft) !== envFields(envBefore) || Boolean(envOpen && envOpen.isNew && envOpen.name.trim());
 closeOnOutside(editDialog, editIsDirty);
-closeOnOutside(settingsDialog, () => envFields(envDraft) !== envFields(envBefore));
+closeOnOutside(settingsDialog, envDirty);
 closeOnOutside(importDialog, () => false);
 closeOnOutside(helpDialog, () => false);
 
@@ -711,6 +845,10 @@ function renderReport() {
   const fromStr = reportFrom.value;
   const toStr = reportTo.value;
   presetButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === activePreset)));
+  const meetings = loadMeetings();
+  document.querySelector('[data-preset="oneonone"]').hidden = !meetings.length;
+  renderMeetings(meetings);
+  renderOneOnOneCompare(meetings);
   document.getElementById('report-period').textContent =
     `${activeEnv().name} · ${fromStr ? formatDay(fromStr) : 'Beginning'} to ${toStr ? formatDay(toStr) : 'today'}`;
 
@@ -761,11 +899,109 @@ function renderReport() {
   });
   if (!inPeriod.length) reportItems.appendChild(el('p', 'hint', 'Nothing here yet. Try a wider period.'));
 
-  drawMonthlyChart();
+  drawMonthlyChart(meetings);
+}
+
+// ---- BL-017: 1-1 meetings in the report
+const meetingList = document.getElementById('meeting-list');
+const meetingForm = document.getElementById('meeting-form');
+const meetingDate = document.getElementById('meeting-date');
+const meetingError = document.getElementById('meeting-error');
+let meetingEditing = '';
+
+function changeMeetings(change) {
+  const list = loadMeetings().filter((m) => m.id !== change.id);
+  if (!change.deletedAt) list.push({ id: change.id, date: change.date, updatedAt: change.updatedAt });
+  if (!saveMeetings(list.sort((a, b) => b.date.localeCompare(a.date)))) { meetingError.textContent = 'Storage full or blocked: export a backup'; return; }
+  meetingEditing = '';
+  renderReport();
+  pushMeetings([{ env: envState.active, ...change }]);
+}
+
+function sameDayTaken(date, exceptId) {
+  if (!loadMeetings().some((m) => m.date === date && m.id !== exceptId)) return false;
+  meetingError.textContent = `There is already a 1-1 on ${formatDay(date)}.`;
+  return true;
+}
+
+function renderMeetings(meetings) {
+  if (!meetingDate.value) meetingDate.value = localDay(new Date());
+  meetingList.replaceChildren(...meetings.map((m) => {
+    const row = el('li', 'meeting-row');
+    row.dataset.id = m.id;
+    if (m.id !== meetingEditing) {
+      const open = el('button', 'meeting-day', formatDay(m.date));
+      open.type = 'button';
+      open.setAttribute('aria-label', `1-1 on ${formatDay(m.date)}: change or delete`);
+      open.addEventListener('click', () => { meetingEditing = m.id; meetingError.textContent = ''; renderReport(); meetingList.querySelector('.meeting-edit input')?.focus(); });
+      row.append(open);
+      return row;
+    }
+    const box = el('div', 'meeting-edit');
+    const input = el('input');
+    input.type = 'date'; input.value = m.date; input.required = true; input.setAttribute('aria-label', 'Date of the 1-1');
+    const save = el('button', 'secondary-btn', 'Save');
+    save.type = 'button';
+    save.addEventListener('click', () => {
+      if (!isDay(input.value) || sameDayTaken(input.value, m.id)) return;
+      changeMeetings({ id: m.id, date: input.value, updatedAt: new Date().toISOString() });
+    });
+    const remove = el('button', 'secondary-btn danger-btn', 'Delete');
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      if (!window.confirm(`Delete the 1-1 on ${formatDay(m.date)}?`)) return;
+      changeMeetings({ id: m.id, deletedAt: new Date().toISOString() });
+    });
+    const cancel = el('button', 'secondary-btn', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => { meetingEditing = ''; meetingError.textContent = ''; renderReport(); });
+    box.append(input, save, remove, cancel);
+    row.append(box);
+    return row;
+  }));
+  if (!meetings.length) meetingList.append(el('li', 'hint', 'No 1-1 yet.'));
+}
+
+meetingForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  meetingError.textContent = '';
+  if (!isDay(meetingDate.value) || sameDayTaken(meetingDate.value)) return;
+  changeMeetings({ id: newId(), date: meetingDate.value, updatedAt: new Date().toISOString() });
+});
+
+// Completed, added and in progress in a stretch of days, by the report's rule:
+// a completed activity on the day it was completed, any other on the day it was added; "added" is every activity added then
+function stretchCounts(from, to) {
+  const inside = (day) => day && day >= from && day <= to;
+  return {
+    completed: items.filter((i) => i.status === 'completed' && inside(reportDay(i))).length,
+    added: items.filter((i) => inside(localDay(new Date(i.createdAt)))).length,
+    progress: items.filter((i) => i.status === 'in_progress' && inside(reportDay(i))).length
+  };
+}
+
+function renderOneOnOneCompare(meetings) {
+  const box = document.getElementById('oneonone-compare');
+  box.hidden = !meetings.length;
+  if (!meetings.length) { box.replaceChildren(); return; }
+  const dayBefore = (d) => { const x = new Date(`${d}T00:00`); x.setDate(x.getDate() - 1); return localDay(x); };
+  const short = (d) => new Date(`${d}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const cols = [{ title: `Since 1-1 on ${short(meetings[0].date)}`, n: stretchCounts(meetings[0].date, localDay(new Date())) }];
+  if (meetings[1]) cols.push({ title: `${short(meetings[1].date)} to ${short(dayBefore(meetings[0].date))}`, n: stretchCounts(meetings[1].date, dayBefore(meetings[0].date)) });
+  const table = el('table', 'compare-table');
+  const head = el('tr');
+  head.append(el('th', '', ''), ...cols.map((c) => el('th', '', c.title)));
+  table.append(head, ...[['Completed', 'completed'], ['Added', 'added'], ['In progress', 'progress']].map(([label, key]) => {
+    const tr = el('tr');
+    tr.dataset.row = key;
+    tr.append(el('th', '', label), ...cols.map((c) => el('td', 'num', String(c.n[key]))));
+    return tr;
+  }));
+  box.replaceChildren(table);
 }
 
 // Six months ending with the "To" date
-function drawMonthlyChart() {
+function drawMonthlyChart(meetings = loadMeetings()) {
   const end = reportTo.value ? new Date(`${reportTo.value}T00:00`) : new Date();
   const months = [];
   for (let i = 5; i >= 0; i -= 1) {
@@ -773,7 +1009,8 @@ function drawMonthlyChart() {
     const key = localDay(d).slice(0, 7);
     months.push({
       label: d.toLocaleString('en-US', { month: 'short' }),
-      list: items.filter((item) => reportDay(item).startsWith(key))
+      list: items.filter((item) => reportDay(item).startsWith(key)),
+      meetings: meetings.filter((m) => m.date.startsWith(key)).map((m) => m.date).sort()
     });
   }
   const max = Math.max(1, ...months.map((m) => m.list.length));
@@ -784,9 +1021,14 @@ function drawMonthlyChart() {
     const bar = el('div', 'month-bar');
     stackSegments(bar, m.list, max);
     col.append(el('span', 'num', String(m.list.length)), bar, el('span', '', m.label));
+    // BL-017: a marker for every 1-1 in the month; the bubble names their dates
+    const marks = el('span', 'meet-marks');
+    m.meetings.forEach((d) => { const dot = el('i', 'meet-mark'); dot.title = `1-1 on ${formatDay(d)}`; marks.append(dot); });
+    col.append(marks);
+    if (m.meetings.length) col.dataset.meetings = m.meetings.map((d) => new Date(`${d}T00:00`).getDate()).join(', ');
     reportChart.appendChild(col);
   });
-  reportChart.setAttribute('aria-label', months.map((m) => `${m.label}: ${m.list.length}`).join(', '));
+  reportChart.setAttribute('aria-label', months.map((m) => `${m.label}: ${m.list.length}` + (m.meetings.length ? `, 1-1 on ${m.meetings.map(formatDay).join(', ')}` : '')).join(', '));
 }
 
 function renderTopicOptions() {

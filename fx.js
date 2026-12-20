@@ -1,4 +1,4 @@
-/* idp-tracker-v1.6.0 */
+/* idp-tracker-v1.7.0 */
 // Interaction effects. Loaded after app.js and hooks into its functions.
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const $ = (s) => document.querySelector(s);
@@ -166,7 +166,7 @@ const scrub = (e) => {
   const speed = (e.clientX - lastX) / Math.max(16, e.timeStamp - lastT);
   lastX = e.clientX;
   lastT = e.timeStamp;
-  bubble.textContent = `${name.textContent}: ${count.textContent}`;
+  bubble.textContent = `${name.textContent}: ${count.textContent}` + (cols[i].dataset.meetings ? ` · 1-1 on ${cols[i].dataset.meetings}` : ''); // BL-017
   bubble.style.left = `${x}px`;
   bubble.style.rotate = reduced.matches ? '0deg' : `${Math.max(-25, Math.min(25, -speed * 18))}deg`;
   bubble.classList.add('show');

@@ -1,4 +1,4 @@
-/* idp-tracker-v1.6.0 */
+/* idp-tracker-v1.7.0 */
 .switch-row { display: flex; justify-content: space-between; align-items: center; }
 .switch { position: relative; width: 56px; height: 32px; border: 0; border-radius: 99px; background: var(--raised); }
 .switch[aria-checked="true"] { background: var(--accent); }
@@ -62,19 +62,36 @@
 @media print { .bubble { display: none; } }
 
 .title-row { display: flex; align-items: center; gap: 8px; }
+/* BL-002: environments have their own colour (palette in styles.css); the switcher is the app's own list */
 .env-wrap { position: relative; }
-.env-wrap::after { content: "\25BE"; position: absolute; right: 8px; top: 50%; translate: 0 -50%; font-size: .7rem; color: var(--accent); pointer-events: none; }
-.env-select { appearance: none; -webkit-appearance: none; max-width: 150px; border: 0; border-radius: 8px; padding: 3px 22px 3px 9px; background: var(--accent-soft); color: var(--accent); font-size: .75rem; font-weight: 700; }
-.env-select option { background: var(--surface); color: var(--text); }
+.env-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 170px; min-height: 28px; border: 0; border-radius: 999px; padding: 3px 10px 3px 8px; background: var(--env-soft); color: var(--text); font-size: .75rem; font-weight: 700; }
+.env-pill .env-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-caret { font-size: .7rem; color: var(--env); }
+.env-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--env); }
+.env-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 180px; max-width: 260px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.env-menu[hidden] { display: none; }
+.env-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border-radius: 10px; cursor: pointer; font-size: .95rem; }
+.env-option .env-label { overflow-wrap: anywhere; }
+.env-option:hover, .env-option:focus { background: var(--env-soft); outline: none; }
+.env-option[aria-selected="true"] { font-weight: 700; }
+.env-option[aria-selected="true"]::after { content: "\2713"; margin-left: auto; color: var(--env); }
 .modal { max-height: 92dvh; overflow-y: auto; }
-.env-editor { display: flex; flex-direction: column; gap: 10px; }
-.env-row { display: grid; grid-template-columns: 1fr 40px; gap: 6px; }
-.env-row input { min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); min-width: 0; }
+.env-editor { display: flex; flex-direction: column; gap: 8px; }
+.env-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); color: var(--text); text-align: left; font-weight: 600; }
+.env-item .env-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.env-chevron { color: var(--muted); font-size: 1.2rem; line-height: 1; }
+.env-new { justify-content: center; border-style: dashed; background: transparent; color: var(--accent); }
+.env-details { display: flex; flex-direction: column; gap: 12px; }
+.env-details input { min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); min-width: 0; width: 100%; }
+.env-colour { display: flex; align-items: center; gap: 10px; margin: 0; }
+.env-colour .env-dot { width: 16px; height: 16px; }
+.env-detail-actions { flex-wrap: wrap; }
+.danger-btn { color: #f0626a; margin-right: auto; }
+:root[data-theme="light"] .danger-btn { color: #c8262e; }
 .account { display: flex; flex-direction: column; gap: 14px; }
 .account .divider { width: 100%; margin: 4px 0 0; }
 #google-button { color-scheme: light; }
 .account[hidden], #sign-out-btn[hidden], #sync-btn[hidden] { display: none; }
-.env-row .icon-btn:disabled { opacity: .35; }
 @media print { .env-wrap { display: none; } }
 
 .report-note { margin: -6px 0 12px; }

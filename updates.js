@@ -1,4 +1,4 @@
-/* idp-tracker-v1.6.0 */
+/* idp-tracker-v1.7.0 */
 // BL-010: version, change log and updates. Loaded last; app.js does not know about it.
 (() => {
   // The running version is the ?v= of this very file. scripts/bump-version.sh sets it.

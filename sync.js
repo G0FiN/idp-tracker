@@ -1,8 +1,9 @@
-/* idp-tracker-v1.6.0 */
+/* idp-tracker-v1.7.0 */
 // Signing in and syncing with the server (BL-014). app.js keeps the activities on the device; this file sends and receives them.
 // Every change is stored on the device and queued first, then sent. The server decides which change is the newest (server/lib/sync.js).
 const ACCOUNT_KEY = 'idp_tracker_account_v1';
 const ENV_OUTBOX_KEY = 'idp_tracker_env_outbox_v1';
+const MEET_OUTBOX_KEY = 'idp_tracker_meet_outbox_v1'; // BL-017: changes of 1-1 dates, { env, id, date, updatedAt } or { env, id, deletedAt }
 const BATCH = 200; // the most changes the server takes at once
 const BATCH_CHARS = 1000000;
 
@@ -79,6 +80,15 @@ function queueEnv(env) {
   writeList(ENV_OUTBOX_KEY, [...readList(ENV_OUTBOX_KEY).filter((e) => e.id !== env.id), env]);
 }
 
+function queueMeeting(change) {
+  writeList(MEET_OUTBOX_KEY, [...readList(MEET_OUTBOX_KEY).filter((m) => m.env !== change.env || m.id !== change.id), change]);
+}
+// Every 1-1 date of an environment that has no change waiting already
+function queueMeetings(envId) {
+  const waiting = new Set(readList(MEET_OUTBOX_KEY).filter((m) => m.env === envId).map((m) => m.id));
+  loadMeetings(envId).filter((m) => !waiting.has(m.id)).forEach((m) => queueMeeting({ env: envId, id: m.id, date: m.date, updatedAt: m.updatedAt || new Date().toISOString() }));
+}
+
 const pendingCount = (envId) => readOutbox(envId).length;
 const failedCount = (envId) => readFailed(envId).length;
 const allPending = () => readList(ENV_OUTBOX_KEY).length + envState.list.reduce((n, e) => n + pendingCount(e.id) + failedCount(e.id), 0);
@@ -89,6 +99,13 @@ function pushChanges(ops) {
   ops.forEach((op) => queueOp(envState.active, op));
   updateSyncLabel();
   return syncNow();
+}
+
+// Called by app.js after a 1-1 date was added, changed or deleted (BL-017)
+function pushMeetings(changes) {
+  if (!account || !changes.length) return;
+  changes.forEach(queueMeeting);
+  syncNow();
 }
 
 // Called by app.js when environments were added, renamed ({ id, name }) or removed ({ id, removed: true })
@@ -127,7 +144,7 @@ function updateSyncLabel(customText) {
   else if (failed.length) syncStatusEl.textContent = `${failed.length} change(s) not uploaded: ${failed[0].error}. Tap sync to retry`;
   else if (waiting) syncStatusEl.textContent = `${waiting} change(s) waiting to upload`;
   else syncStatusEl.textContent = 'Synced';
-  renderEnvSelect();
+  renderEnvSwitcher();
 }
 
 // ---- Syncing
@@ -175,7 +192,8 @@ async function runSync(show) {
     let resynced = false;
     for (;;) {
       const sent = nextBatch();
-      const data = await post({ since: account.since, environments: sent.envs, items: sent.ops.map(({ envId, op }) => toServer(envId, op)) });
+      const meetings = readList(MEET_OUTBOX_KEY).slice(0, Math.max(0, BATCH - sent.envs.length - sent.ops.length));
+      const data = await post({ since: account.since, environments: sent.envs, items: sent.ops.map(({ envId, op }) => toServer(envId, op)), meetings });
       if (data.resync) { // the server was restored from a copy and knows less than this device
         if (resynced) throw new ServerError('unexpected_reply');
         resynced = true;
@@ -185,12 +203,15 @@ async function runSync(show) {
         continue;
       }
       if (!Array.isArray(data.items) || !Array.isArray(data.environments) || !Number.isSafeInteger(data.rev)) throw new ServerError('unexpected_reply');
-      settle(sent, data.rejected || []);
+      settle(sent, (data.rejected || []).filter((r) => !r.kind));
       applyEnvironments(data.environments);
       applyItems(data.items);
+      // A server older than BL-017 answers without 1-1 dates: they wait on the device until it knows them
+      const knowsMeetings = Array.isArray(data.meetings);
+      if (knowsMeetings) { settleMeetings(meetings); applyMeetings(data.meetings); }
       account.since = data.rev;
       saveAccount();
-      if (!data.more && !hasQueued()) break;
+      if (!data.more && !hasQueued() && !(knowsMeetings && readList(MEET_OUTBOX_KEY).length)) break;
     }
     retryRound = 0;
     updateSyncLabel();
@@ -244,7 +265,8 @@ function settle({ envs, ops }, rejected) {
 }
 
 function dropLocalEnv(envId) {
-  [itemsKey, outboxKey, failedKey].forEach((key) => localStorage.removeItem(key(envId)));
+  [itemsKey, outboxKey, failedKey, meetingsKey].forEach((key) => localStorage.removeItem(key(envId)));
+  writeList(MEET_OUTBOX_KEY, readList(MEET_OUTBOX_KEY).filter((m) => m.env !== envId));
 }
 
 function applyEnvironments(rows) {
@@ -257,7 +279,7 @@ function applyEnvironments(rows) {
     if (row.deletedAt) {
       if (at >= 0) list.splice(at, 1);
       dropLocalEnv(row.id);
-    } else if (at >= 0) list[at].name = row.name;
+    } else if (at >= 0) list[at].name = row.name; // the colour stays (BL-002)
     else list.push({ id: row.id, name: row.name });
   });
   if (!setEnvironments(list)) throw new StorageError();
@@ -266,12 +288,13 @@ function applyEnvironments(rows) {
 // Replaces the list of environments. There is always at least one. False: the storage is full.
 function setEnvironments(list) {
   const active = envState.active;
+  list = withColors(list); // one that came from another device gets a colour here (BL-002)
   if (JSON.stringify(list) === JSON.stringify(envState.list) && list.some((e) => e.id === active)) return true;
   envState.list = list;
   if (!list.length) {
-    const main = { id: newEnvId(), name: 'Main' };
+    const main = { id: newEnvId(), name: 'Main', color: 0 };
     list.push(main);
-    queueEnv({ ...main, updatedAt: new Date().toISOString() });
+    queueEnv({ id: main.id, name: main.name, updatedAt: new Date().toISOString() });
   }
   if (!list.some((e) => e.id === active)) envState.active = list[0].id;
   const stored = store(ENVS_KEY, JSON.stringify(envState));
@@ -279,8 +302,34 @@ function setEnvironments(list) {
     items = loadLocalItems();
     renderAll();
   }
-  renderEnvSelect();
+  renderEnvSwitcher();
   return stored;
+}
+
+// What was sent leaves the queue unless it changed again meanwhile. A refused 1-1 date stays on the device only (BL-017).
+function settleMeetings(sent) {
+  const same = (a) => (b) => JSON.stringify(a) === JSON.stringify(b);
+  writeList(MEET_OUTBOX_KEY, readList(MEET_OUTBOX_KEY).filter((m) => !sent.some(same(m))));
+}
+
+function applyMeetings(rows) {
+  const waiting = new Set(readList(MEET_OUTBOX_KEY).map((m) => `${m.env}/${m.id}`));
+  const byEnv = new Map();
+  rows.forEach((row) => byEnv.set(row.env, [...(byEnv.get(row.env) || []), row]));
+  byEnv.forEach((changes, envId) => {
+    if (!envState.list.some((e) => e.id === envId)) return;
+    const list = new Map(loadMeetings(envId).map((m) => [m.id, m]));
+    const before = JSON.stringify([...list.values()]);
+    changes.forEach((row) => {
+      if (waiting.has(`${envId}/${row.id}`)) return; // changed here again: the next round decides
+      if (row.deletedAt) list.delete(row.id);
+      else if (isDay(row.date)) list.set(row.id, { id: row.id, date: row.date, updatedAt: row.updatedAt });
+    });
+    const after = [...list.values()].sort((a, b) => b.date.localeCompare(a.date));
+    if (JSON.stringify(after) === before) return;
+    if (!saveMeetings(after, envId)) throw new StorageError();
+    if (envId === envState.active) renderReport();
+  });
 }
 
 const itemsOf = (envId) => (envId === envState.active ? items : readList(itemsKey(envId)));
@@ -318,6 +367,7 @@ function queueEverything() {
   envState.list.forEach((env) => {
     if (!readList(ENV_OUTBOX_KEY).some((e) => e.id === env.id)) queueEnv({ id: env.id, name: env.name, updatedAt: now });
     queueItems(env.id);
+    queueMeetings(env.id);
   });
 }
 
@@ -344,13 +394,13 @@ async function joinServer(post) {
   const now = new Date().toISOString();
   const kept = envState.list.filter((env) => {
     if (live.some((e) => e.id === env.id)) return true;
-    if (live.length && !itemsOf(env.id).length) { dropLocalEnv(env.id); return false; } // the empty "Main" of a new device
+    if (live.length && !itemsOf(env.id).length && !loadMeetings(env.id).length) { dropLocalEnv(env.id); return false; } // the empty "Main" of a new device
     queueEnv({ id: env.id, name: env.name, updatedAt: now });
     return true;
   });
-  kept.forEach((env) => queueItems(env.id));
+  kept.forEach((env) => { queueItems(env.id); queueMeetings(env.id); });
   const here = new Map(kept.map((e) => [e.id, e]));
-  live.forEach((e) => here.set(e.id, { id: e.id, name: e.name }));
+  live.forEach((e) => here.set(e.id, { ...(here.get(e.id) || {}), id: e.id, name: e.name })); // a known one keeps its colour (BL-002)
   if (!setEnvironments([...here.values()])) throw new StorageError();
   account.joining = false;
   account.since = 0;
@@ -438,6 +488,7 @@ signOutBtn.addEventListener('click', () => {
   account = null;
   localStorage.removeItem(ACCOUNT_KEY); // first, so a sync in progress stores nothing more
   localStorage.removeItem(ENV_OUTBOX_KEY);
+  localStorage.removeItem(MEET_OUTBOX_KEY);
   envState.list.forEach((env) => dropLocalEnv(env.id));
   if (token) requestJson('/api/session', { method: 'DELETE', token }).catch(() => {});
   if (window.google) google.accounts.id.disableAutoSelect();

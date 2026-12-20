@@ -4,6 +4,15 @@ What changed in IDP Tracker, for the people who use it. Newest first, one short 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-20
+
+### Changed
+- Each environment has its own colour; the switcher in the top bar opens a list inside the app.
+- Settings list environments by name; tap one to rename or delete it, or tap "+ New environment".
+
+### Added
+- Add your 1-1 dates in Reports: see progress since the last 1-1 next to the time before it, a "Since last 1-1" period, and markers on the chart.
+
 ## [1.6.0] - 2026-12-20
 
 ### Added
