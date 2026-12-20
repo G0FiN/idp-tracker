@@ -1,4 +1,4 @@
-/* idp-tracker-v1.5.0 */
+/* idp-tracker-v1.6.0 */
 // Interaction effects. Loaded after app.js and hooks into its functions.
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const $ = (s) => document.querySelector(s);
@@ -111,7 +111,7 @@ window.addEventListener('idp:sync', (e) => {
     setTimeout(() => main.classList.remove('reveal'), 900);
   }
 });
-// app.js starts its first sync before this file runs
+// sync.js starts its first sync before this file runs
 if (syncStatusEl.textContent === 'Syncing...') main.classList.add('loading');
 
 // 6. Save PDF turns into a progress bar, prints, turns back

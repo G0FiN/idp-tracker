@@ -1,9 +1,9 @@
-/* idp-tracker-v1.5.0 */
+/* idp-tracker-v1.6.0 */
 const STORAGE_KEY = 'idp_tracker_items_v1';
-const SHEET_URL_KEY = 'idp_tracker_sheet_url_v1';
 const ENVS_KEY = 'idp_tracker_envs_v1';
 const itemsKey = (id) => `idp_tracker_items_v2_${id}`;
-const outboxKey = (id) => `idp_tracker_outbox_v1_${id}`;
+const outboxKey = (id) => `idp_tracker_outbox_v1_${id}`; // changes waiting for the server, and the ones it refused (sync.js)
+const failedKey = (id) => `idp_tracker_failed_v1_${id}`;
 
 const STATUS_LABELS = {
   queued: 'To Do',
@@ -12,7 +12,6 @@ const STATUS_LABELS = {
 };
 
 const VALID_STATUS = new Set(Object.keys(STATUS_LABELS));
-const MAX_TRIES = 5;
 
 // Only http(s) links are kept: stops javascript: and similar links
 function safeUrl(value) {
@@ -68,30 +67,8 @@ function store(key, value) {
   }
 }
 
-class ServerError extends Error {}
-
-// JSON request with a timeout that also covers reading the body.
-// Network problems and timeouts throw as they are; a reply that is not a success throws ServerError.
-async function requestJson(url, options = {}, ms = 15000) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ms);
-  try {
-    const res = await fetch(url, { ...options, signal: ctrl.signal });
-    if (!res.ok) throw new ServerError(`HTTP ${res.status}`);
-    try {
-      return await res.json();
-    } catch (err) {
-      if (ctrl.signal.aborted) throw err;
-      throw new ServerError('Unexpected reply from the script');
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 let envState = loadEnvState();
 let items = loadLocalItems();
-let sheetUrl = activeEnv().url;
 
 // Register Service Worker for PWA installability & offline shell
 if ('serviceWorker' in navigator) {
@@ -254,13 +231,14 @@ addForm.addEventListener('submit', async (e) => {
   addForm.reset();
   switchView('feed');
 
-  await pushToSheet({ action: 'upsert', item: newItem });
+  await pushChanges([{ action: 'upsert', item: newItem }]);
 });
 
 // Keep one spelling per topic, whatever the capitalisation typed
-function canonTopic(topic, exceptId = '') {
+// `more`: activities not saved yet that count too (the rows taken so far from an import file, BL-048)
+function canonTopic(topic, exceptId = '', more = []) {
   const t = String(topic || '').trim();
-  const hit = items.find((i) => i.id !== exceptId && i.topic.toLowerCase() === t.toLowerCase());
+  const hit = [...items, ...more].find((i) => i.id !== exceptId && i.topic.toLowerCase() === t.toLowerCase());
   return hit ? hit.topic : t;
 }
 
@@ -270,8 +248,10 @@ filterStatus.addEventListener('change', renderLibrary);
 
 // Settings & Sync
 settingsBtn.addEventListener('click', () => {
+  envBefore = envState.list.map((e) => ({ ...e }));
   envDraft = envState.list.map((e) => ({ ...e }));
   renderEnvEditor();
+  renderAccount();
   backupFeedback.textContent = '';
   settingsDialog.showModal();
 });
@@ -384,7 +364,7 @@ importJsonInput.addEventListener('change', async (e) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) { rejected.push(`${row}: not an object`); return; }
     if (typeof entry.title !== 'string' || !entry.title.trim()) { rejected.push(`${row}: missing title`); return; }
     const item = normalizeItem({ ...entry, id: entry.id ? String(entry.id) : newId() });
-    item.topic = canonTopic(item.topic);
+    item.topic = canonTopic(item.topic, '', added);
     if (seenIds.has(item.id) || seenKeys.has(dupKey(item))) { duplicates.push(`${row}: ${item.title}`); return; }
     seenIds.add(item.id);
     seenKeys.add(dupKey(item));
@@ -396,11 +376,7 @@ importJsonInput.addEventListener('change', async (e) => {
   items = [...added, ...items];
   saveLocalItems();
   renderAll();
-  if (sheetUrl && added.length) {
-    added.forEach((item) => queueOp(envState.active, { action: 'upsert', item }));
-    updateSyncLabel();
-    flushOutbox(envState.active);
-  }
+  pushChanges(added.map((item) => ({ action: 'upsert', item })));
   backupFeedback.textContent = `Imported ${added.length} new item(s).`;
 
   const groups = [{ label: `Added: ${added.length}` }];
@@ -414,10 +390,18 @@ closeSettingsBtn.addEventListener('click', () => {
   settingsDialog.close();
 });
 
-settingsForm.addEventListener('submit', async (e) => {
+settingsForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  const previous = new Map(envState.list.map((env) => [env.id, env]));
-  const list = envDraft.map((d) => ({ id: d.id, name: d.name.trim() || 'Environment', url: d.url.trim(), token: (d.token || '').trim() }));
+  // Only what was changed here is applied: a sync may have added or renamed environments while Settings were open
+  const before = new Map(envBefore.map((env) => [env.id, env.name]));
+  const removed = new Set(envBefore.filter((env) => !envDraft.some((d) => d.id === env.id)).map((env) => env.id));
+  const drafts = envDraft.map((d) => ({ id: d.id, name: d.name.trim() || 'Environment' })).filter((d) => before.get(d.id) !== d.name);
+  const list = envState.list.filter((env) => !removed.has(env.id)).map((env) => ({ ...env }));
+  drafts.forEach((d) => {
+    const known = list.find((env) => env.id === d.id);
+    if (known) known.name = d.name;
+    else list.push(d);
+  });
   const seen = new Set();
   list.forEach((env) => {
     const base = env.name;
@@ -425,58 +409,34 @@ settingsForm.addEventListener('submit', async (e) => {
     while (seen.has(env.name.toLowerCase())) env.name = `${base} ${n++}`;
     seen.add(env.name.toLowerCase());
   });
-
-  // Removed environments lose their local data
-  previous.forEach((env, id) => {
-    if (!list.some((n) => n.id === id)) {
-      localStorage.removeItem(itemsKey(id));
-      localStorage.removeItem(outboxKey(id));
-    }
-  });
-  // A new or changed URL means a different sheet: upload everything it should hold
-  list.forEach((env) => {
-    const old = previous.get(env.id);
-    if (env.url && (!old || old.url !== env.url)) {
-      try {
-        (JSON.parse(localStorage.getItem(itemsKey(env.id))) || []).forEach((item) => queueOp(env.id, { action: 'upsert', item }));
-      } catch (_) {}
-    }
-  });
-
-  envState.list = list;
-  if (!list.some((env) => env.id === envState.active)) envState.active = list[0].id;
-  saveEnvState();
-  items = loadLocalItems();
-  sheetUrl = activeEnv().url;
+  const old = new Map(envState.list.map((env) => [env.id, env.name]));
+  const changes = [...[...removed].map((id) => ({ id, removed: true })), ...list.filter((env) => old.get(env.id) !== env.name)];
+  removed.forEach(dropLocalEnv); // BL-049: its waiting and refused changes go too
   settingsDialog.close();
-  renderEnvSelect();
+  setEnvironments(list);
   renderAll();
   updateSyncLabel();
-  flushAll();
-  if (sheetUrl) await pullFromSheet();
+  pushEnvironments(changes);
 });
 
-syncBtn.addEventListener('click', async () => {
-  if (!sheetUrl) {
-    settingsBtn.click();
-    return;
-  }
-  await retryFailed(envState.active);
-  await pullFromSheet();
-  flushAll();
-});
-
-// Environments: each has its own items, optional Apps Script URL and upload queue
+// Environments: each has its own activities
 function loadEnvState() {
   try {
     const raw = JSON.parse(localStorage.getItem(ENVS_KEY));
     if (raw && Array.isArray(raw.list) && raw.list.length) {
       if (!raw.list.some((e) => e.id === raw.active)) raw.active = raw.list[0].id;
+      // BL-014: the address and token of a Google Sheet, and what waited for it, are not needed any more
+      if (raw.list.some((e) => 'url' in e || 'token' in e)) {
+        raw.list = raw.list.map((e) => ({ id: e.id, name: e.name }));
+        raw.list.forEach((e) => [outboxKey, failedKey].forEach((key) => localStorage.removeItem(key(e.id))));
+        localStorage.removeItem('idp_tracker_sheet_url_v1');
+        store(ENVS_KEY, JSON.stringify(raw));
+      }
       return raw;
     }
   } catch (_) {}
   // First run of this version: existing data becomes the "Main" environment
-  const main = { id: 'main', name: 'Main', url: localStorage.getItem(SHEET_URL_KEY) || '', token: '' };
+  const main = { id: 'main', name: 'Main' };
   const legacy = localStorage.getItem(STORAGE_KEY);
   if (legacy) store(itemsKey(main.id), legacy);
   const state = { active: main.id, list: [main] };
@@ -515,67 +475,10 @@ function saveLocalItems() {
   store(itemsKey(activeEnv().id), JSON.stringify(items));
 }
 
-// Upload queue (outbox), one per environment. The newest operation per item wins.
-function readOutbox(envId) {
-  try { return JSON.parse(localStorage.getItem(outboxKey(envId))) || []; } catch (_) { return []; }
-}
-
-function writeOutbox(envId, ops) {
-  if (ops.length) store(outboxKey(envId), JSON.stringify(ops));
-  else localStorage.removeItem(outboxKey(envId));
-}
-
-const opId = (op) => (op.action === 'delete' ? op.id : op.item.id);
-const opSig = (op) => JSON.stringify({ ...op, tries: undefined });
-
-function queueOp(envId, payload) {
-  const ops = readOutbox(envId).filter((o) => opId(o) !== opId(payload));
-  ops.push(payload);
-  writeOutbox(envId, ops);
-}
-
-function pendingCount(envId) {
-  return readOutbox(envId).length;
-}
-
-// Changes the script kept rejecting are parked here instead of blocking the queue
-const failedKey = (id) => `idp_tracker_failed_v1_${id}`;
-
-function readFailed(envId) {
-  try { return JSON.parse(localStorage.getItem(failedKey(envId))) || []; } catch (_) { return []; }
-}
-
-function failedCount(envId) {
-  return readFailed(envId).length;
-}
-
-async function retryFailed(envId) {
-  const parked = readFailed(envId);
-  if (!parked.length) return;
-  localStorage.removeItem(failedKey(envId));
-  parked.forEach((entry) => queueOp(envId, { ...entry.op, tries: 0 }));
-  updateSyncLabel();
-}
-
-function updateSyncLabel(customText) {
-  window.dispatchEvent(new CustomEvent('idp:sync', { detail: { syncing: customText === 'Syncing...' } }));
-  if (customText) {
-    syncStatusEl.textContent = customText;
-    return;
-  }
-  const waiting = pendingCount(envState.active);
-  const failed = failedCount(envState.active);
-  if (!sheetUrl) syncStatusEl.textContent = 'Local storage mode';
-  else if (failed) syncStatusEl.textContent = `${failed} change(s) failed to upload. Tap sync to retry`;
-  else if (waiting) syncStatusEl.textContent = `${waiting} change(s) waiting to upload`;
-  else syncStatusEl.textContent = 'Connected to server';
-  renderEnvSelect();
-}
-
 function renderEnvSelect() {
   envSelect.replaceChildren(...envState.list.map((env) => {
     const opt = document.createElement('option');
-    const waiting = env.url ? pendingCount(env.id) + failedCount(env.id) : 0;
+    const waiting = account ? pendingCount(env.id) + failedCount(env.id) : 0;
     opt.value = env.id;
     opt.textContent = waiting ? `${env.name} (${waiting})` : env.name;
     return opt;
@@ -590,7 +493,6 @@ window.addEventListener('storage', (e) => {
   if (e.key === ENVS_KEY) {
     envState = loadEnvState();
     items = loadLocalItems();
-    sheetUrl = activeEnv().url;
     renderAll();
     updateSyncLabel();
   } else if (e.key === itemsKey(envState.active)) {
@@ -606,17 +508,14 @@ async function setActiveEnv(id) {
   envState.active = id;
   saveEnvState();
   items = loadLocalItems();
-  sheetUrl = activeEnv().url;
   renderAll();
   updateSyncLabel();
-  if (sheetUrl) {
-    await flushOutbox(id);
-    await pullFromSheet();
-  }
+  await syncNow();
 }
 
-// Environment editor in Settings
+// Environment editor in Settings: what is being edited, and what it was when Settings opened
 let envDraft = [];
+let envBefore = [];
 
 function renderEnvEditor() {
   envEditor.replaceChildren(...envDraft.map((env) => {
@@ -636,192 +535,23 @@ function renderEnvEditor() {
     remove.addEventListener('click', () => {
       let count = 0;
       try { count = (JSON.parse(localStorage.getItem(itemsKey(env.id))) || []).length; } catch (_) {}
-      const waiting = pendingCount(env.id);
+      const waiting = pendingCount(env.id) + failedCount(env.id); // BL-049: failed uploads are lost too
       const note = waiting ? ` ${waiting} change(s) not yet uploaded will be lost.` : '';
-      if (!window.confirm(`Remove "${env.name}" and its ${count} activities from this device?${note}`)) return;
+      if (!window.confirm(`Remove "${env.name}" and its ${count} activities ${account ? 'from all your devices' : 'from this device'}?${note}`)) return;
       envDraft = envDraft.filter((d) => d !== env);
       renderEnvEditor();
     });
-    const url = el('input', 'env-url');
-    url.type = 'url';
-    url.value = env.url;
-    url.placeholder = 'Apps Script URL (optional)';
-    url.setAttribute('aria-label', `Apps Script URL for ${env.name}`);
-    url.addEventListener('input', () => { env.url = url.value; });
-    const token = el('input', 'env-token');
-    token.type = 'password';
-    token.autocomplete = 'off';
-    token.value = env.token || '';
-    token.placeholder = 'Access token (optional)';
-    token.setAttribute('aria-label', `Access token for ${env.name}`);
-    token.addEventListener('input', () => { env.token = token.value; });
-    row.append(name, remove, url, token);
+    row.append(name, remove);
     return row;
   }));
 }
 
 envAddBtn.addEventListener('click', () => {
-  envDraft.push({ id: newEnvId(), name: `Environment ${envDraft.length + 1}`, url: '' });
+  envDraft.push({ id: newEnvId(), name: `Environment ${envDraft.length + 1}` });
   renderEnvEditor();
   const names = envEditor.querySelectorAll('.env-name');
   names[names.length - 1].select();
 });
-
-// Google Sheets Apps Script sync
-const flushing = new Set();
-let retryTimer = 0;
-let retryRound = 0;
-
-const pullUrl = (env) => (env.token
-  ? `${env.url}${env.url.includes('?') ? '&' : '?'}token=${encodeURIComponent(env.token)}`
-  : env.url);
-
-function parkOrCount(envId, op, message) {
-  const ops = readOutbox(envId);
-  const at = ops.findIndex((o) => opSig(o) === opSig(op));
-  if (at < 0) return;
-  ops[at].tries = (ops[at].tries || 0) + 1;
-  if (ops[at].tries >= MAX_TRIES) {
-    const [gone] = ops.splice(at, 1);
-    store(failedKey(envId), JSON.stringify([...readFailed(envId), { op: { ...gone, tries: 0 }, error: message }]));
-  }
-  writeOutbox(envId, ops);
-}
-
-function scheduleRetry() {
-  if (retryTimer) return;
-  retryTimer = setTimeout(() => {
-    retryTimer = 0;
-    retryRound += 1;
-    flushAll();
-  }, Math.min(300000, 15000 * 2 ** retryRound));
-}
-
-// Send queued changes of one environment. A network problem stops the run and keeps the order.
-// A reply that says no is counted per change; after MAX_TRIES it is parked so it cannot block the rest.
-function flushOutbox(envId, quiet = false) {
-  if (navigator.locks) {
-    return navigator.locks.request(`idp-flush-${envId}`, { ifAvailable: true }, (lock) => (lock ? flushNow(envId, quiet) : undefined));
-  }
-  return flushNow(envId, quiet);
-}
-
-async function flushNow(envId, quiet) {
-  const env = envState.list.find((e) => e.id === envId);
-  if (!env || !env.url || flushing.has(envId) || !pendingCount(envId)) return;
-  flushing.add(envId);
-  const tried = new Set();
-  let sent = 0;
-  try {
-    for (;;) {
-      const op = readOutbox(envId).find((o) => !tried.has(opId(o)));
-      if (!op) break;
-      tried.add(opId(op));
-      try {
-        const data = await requestJson(env.url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ ...op, tries: undefined, token: env.token || undefined })
-        });
-        if (data.ok !== true) throw new ServerError(data.error || 'Rejected by the script');
-        writeOutbox(envId, readOutbox(envId).filter((o) => opSig(o) !== opSig(op)));
-        sent += 1;
-      } catch (err) {
-        if (!(err instanceof ServerError)) throw err;
-        parkOrCount(envId, op, err.message);
-      }
-    }
-    retryRound = 0;
-    if (!quiet && envId === envState.active) {
-      if (failedCount(envId)) updateSyncLabel();
-      else if (sent) updateSyncLabel('Saved to server');
-    }
-  } catch (_) {
-    if (!quiet && envId === envState.active) updateSyncLabel(`Offline: ${pendingCount(envId)} change(s) waiting`);
-    scheduleRetry();
-  } finally {
-    flushing.delete(envId);
-    renderEnvSelect();
-  }
-}
-
-function flushAll() {
-  return Promise.all(envState.list.map((env) => flushOutbox(env.id)));
-}
-
-window.addEventListener('online', flushAll);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushAll(); });
-
-// Combine the sheet with local data: pending local changes and newer local edits win,
-// and deletions made elsewhere (tombstones) are applied
-function mergeRemote(envId, remote) {
-  const ops = readOutbox(envId);
-  const pendingDelete = new Set(ops.filter((o) => o.action === 'delete').map((o) => o.id));
-  const pendingUpsert = new Set(ops.filter((o) => o.action === 'upsert').map((o) => o.item.id));
-  const time = (s) => { const t = new Date(s).getTime(); return Number.isNaN(t) ? 0 : t; };
-  const local = new Map(items.map((i) => [i.id, i]));
-  const dead = new Set();
-  const live = [];
-  remote.forEach((r) => {
-    if (!r || !r.id) return;
-    if (r.deletedAt) { dead.add(String(r.id)); return; }
-    const mine = local.get(String(r.id));
-    // An older script does not store these two fields: keep ours
-    if (mine && !r.createdAt) r.createdAt = mine.createdAt;
-    if (mine && !r.completedAt && r.status === 'completed') r.completedAt = mine.completedAt;
-    const item = normalizeItem(r);
-    if (item) live.push(item);
-  });
-
-  const merged = [];
-  live.forEach((r) => {
-    if (pendingDelete.has(r.id)) return;
-    const l = local.get(r.id);
-    if (!l) { merged.push(r); return; }
-    local.delete(r.id);
-    merged.push(pendingUpsert.has(r.id) || time(l.updatedAt) > time(r.updatedAt) ? l : r);
-  });
-
-  // Only here: deleted elsewhere unless we still have an unsent edit, otherwise upload
-  const localOnly = [...local.values()].filter((l) => !dead.has(l.id) || pendingUpsert.has(l.id));
-  localOnly.forEach((l) => { if (!pendingUpsert.has(l.id)) queueOp(envId, { action: 'upsert', item: l }); });
-  items = [...localOnly, ...merged];
-  saveLocalItems();
-  renderAll();
-}
-
-async function pullFromSheet() {
-  if (!sheetUrl) return;
-  const env = activeEnv();
-  const envId = env.id;
-  updateSyncLabel('Syncing...');
-  try {
-    await flushOutbox(envId, true);
-    const data = await requestJson(pullUrl(env));
-    if (envState.active !== envId) return;
-    if (data.ok === false) throw new ServerError(data.error || 'Rejected by the script');
-    if (Array.isArray(data.items)) {
-      mergeRemote(envId, data.items);
-      await flushOutbox(envId, true);
-    }
-    updateSyncLabel(pendingCount(envId) || failedCount(envId) ? undefined : 'Synced with server');
-  } catch (err) {
-    if (envState.active !== envId) return;
-    updateSyncLabel(err instanceof ServerError && err.message === 'Unauthorized'
-      ? 'Access token is missing or wrong'
-      : 'Sync failed (using local cache)');
-    if (!(err instanceof ServerError)) scheduleRetry();
-  }
-}
-
-// Every change is queued first, then sent when possible
-async function pushToSheet(payload) {
-  if (!sheetUrl) return;
-  const envId = envState.active;
-  queueOp(envId, payload);
-  updateSyncLabel();
-  await flushOutbox(envId);
-}
 
 // Editing an activity: title, link, topic, notes and status. Dates are kept (status changes update the completion date).
 const editDialog = document.getElementById('edit-dialog');
@@ -872,7 +602,7 @@ editForm.addEventListener('submit', async (e) => {
   saveLocalItems();
   editDialog.close();
   renderAll();
-  await pushToSheet({ action: 'upsert', item });
+  await pushChanges([{ action: 'upsert', item }]);
 });
 
 // BL-040: a tap outside a dialog, Escape and the phone's Back act like Cancel. A dialog with changes asks first.
@@ -909,9 +639,9 @@ function editIsDirty() {
     || document.getElementById('edit-notes').value !== item.notes || document.getElementById('edit-topic').value !== item.topic
     || document.getElementById('edit-status').value !== item.status;
 }
-const envFields = (list) => JSON.stringify(list.map((e) => [e.id, e.name, e.url, e.token || '']));
+const envFields = (list) => JSON.stringify(list.map((e) => [e.id, e.name]));
 closeOnOutside(editDialog, editIsDirty);
-closeOnOutside(settingsDialog, () => envFields(envDraft) !== envFields(envState.list));
+closeOnOutside(settingsDialog, () => envFields(envDraft) !== envFields(envBefore));
 closeOnOutside(importDialog, () => false);
 closeOnOutside(helpDialog, () => false);
 
@@ -926,14 +656,14 @@ async function updateItemStatus(id, newStatus) {
   saveLocalItems();
   if (newStatus === 'completed' && window.animateDone) await window.animateDone(id);
   renderAll();
-  await pushToSheet({ action: 'upsert', item });
+  await pushChanges([{ action: 'upsert', item }]);
 }
 
 async function deleteItem(id) {
   items = items.filter((i) => i.id !== id);
   saveLocalItems();
   renderAll();
-  await pushToSheet({ action: 'delete', id, deletedAt: new Date().toISOString() });
+  await pushChanges([{ action: 'delete', id, deletedAt: new Date().toISOString() }]);
 }
 
 // Rendering
@@ -1216,10 +946,5 @@ if (takeShared()) {
   switchView(VIEW_NAMES.includes(fromHash) ? fromHash : VIEW_NAMES.includes(saved) ? saved : 'feed');
 }
 
-// Initial render
-updateSyncLabel();
+// Initial render. sync.js, loaded next, shows the sync status and starts the first sync.
 renderAll();
-flushAll();
-if (sheetUrl) {
-  pullFromSheet();
-}

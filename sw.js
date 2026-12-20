@@ -1,13 +1,15 @@
-const CACHE_NAME = 'idp-tracker-v1.5.0';
+const CACHE_NAME = 'idp-tracker-v1.6.0';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=1.5.0',
-  './fx.css?v=1.5.0',
-  './app.js?v=1.5.0',
-  './fx.js?v=1.5.0',
-  './install.js?v=1.5.0',
-  './updates.js?v=1.5.0',
+  './styles.css?v=1.6.0',
+  './fx.css?v=1.6.0',
+  './config.js?v=1.6.0',
+  './app.js?v=1.6.0',
+  './sync.js?v=1.6.0',
+  './fx.js?v=1.6.0',
+  './install.js?v=1.6.0',
+  './updates.js?v=1.6.0',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
@@ -64,7 +66,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Only the app's own files. Google Sheets requests always go straight to the network.
+  // Only the app's own files. Requests to the server and to Google always go straight to the network.
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
   // The update check (updates.js) asks the server itself: an answer from the cache would be wrong
   if (event.request.cache === 'no-store') return;

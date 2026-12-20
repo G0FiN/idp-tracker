@@ -4,6 +4,23 @@ What changed in IDP Tracker, for the people who use it. Newest first, one short 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-20
+
+### Added
+- Sign in with Google in Settings to see your activities and environments on all your devices.
+
+### Changed
+- Environments have only a name now.
+
+### Removed
+- Sync with Google Sheets. Your activities stay on the device.
+
+### Fixed
+- An older change from a phone that was offline no longer overwrites a newer change made on another device.
+- Tapping Sync after a failed upload no longer sends an old version of an activity you changed again since.
+- Importing a file that writes a new topic in different capital letters now gives one topic, not several.
+- Removing an environment also removes its failed uploads, and the warning counts them.
+
 ## [1.5.0] - 2026-12-19
 
 ### Changed

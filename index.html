@@ -28,8 +28,8 @@
       setTimeout(() => { if ('install' in mark) mark.install = 'late'; }, 3000);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=1.5.0" />
-  <link rel="stylesheet" href="fx.css?v=1.5.0" />
+  <link rel="stylesheet" href="styles.css?v=1.6.0" />
+  <link rel="stylesheet" href="fx.css?v=1.6.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -39,10 +39,10 @@
           <h1 class="app-title">IDP Tracker</h1>
           <label class="env-wrap"><select id="env-select" class="env-select" aria-label="Environment"></select></label>
         </div>
-        <p id="sync-status" class="sync-status">Local storage mode</p>
+        <p id="sync-status" class="sync-status">On this device only</p>
       </div>
       <div class="top-actions">
-        <button id="sync-btn" class="icon-btn" type="button" title="Sync with Google Sheets" aria-label="Sync"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+        <button id="sync-btn" class="icon-btn" type="button" title="Sync" aria-label="Sync"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
         <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </div>
     </header>
@@ -227,9 +227,17 @@
 
       <hr class="divider" />
 
+      <section id="account-section" class="account" hidden>
+        <h3>Account</h3>
+        <p id="account-info" class="hint" aria-live="polite"></p>
+        <div id="google-button"></div>
+        <button id="sign-out-btn" type="button" class="secondary-btn" hidden>Sign out</button>
+        <hr class="divider" />
+      </section>
+
       <h3>Environments</h3>
       <p class="hint">
-        Each environment keeps its own activities. Add an Apps Script URL to back it up to its own Google Sheet; without a URL it stays on this device. If you set a TOKEN in the script, enter the same token here. Changes made offline are uploaded when the connection is back.
+        Each environment keeps its own activities, for example Main and Test.
       </p>
       <div id="env-editor" class="env-editor"></div>
       <button id="env-add-btn" type="button" class="secondary-btn">Add environment</button>
@@ -371,9 +379,11 @@
     </div>
   </dialog>
 
-  <script src="app.js?v=1.5.0"></script>
-  <script src="fx.js?v=1.5.0"></script>
-  <script src="install.js?v=1.5.0" onerror="delete document.documentElement.dataset.install"></script>
-  <script src="updates.js?v=1.5.0"></script>
+  <script src="config.js?v=1.6.0"></script>
+  <script src="app.js?v=1.6.0"></script>
+  <script src="sync.js?v=1.6.0"></script>
+  <script src="fx.js?v=1.6.0"></script>
+  <script src="install.js?v=1.6.0" onerror="delete document.documentElement.dataset.install"></script>
+  <script src="updates.js?v=1.6.0"></script>
 </body>
 </html>

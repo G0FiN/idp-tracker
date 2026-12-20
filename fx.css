@@ -1,4 +1,4 @@
-/* idp-tracker-v1.5.0 */
+/* idp-tracker-v1.6.0 */
 .switch-row { display: flex; justify-content: space-between; align-items: center; }
 .switch { position: relative; width: 56px; height: 32px; border: 0; border-radius: 99px; background: var(--raised); }
 .switch[aria-checked="true"] { background: var(--accent); }
@@ -70,12 +70,14 @@
 .env-editor { display: flex; flex-direction: column; gap: 10px; }
 .env-row { display: grid; grid-template-columns: 1fr 40px; gap: 6px; }
 .env-row input { min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); min-width: 0; }
-.env-row .env-url { grid-column: 1 / -1; font-size: 1rem; }
+.account { display: flex; flex-direction: column; gap: 14px; }
+.account .divider { width: 100%; margin: 4px 0 0; }
+#google-button { color-scheme: light; }
+.account[hidden], #sign-out-btn[hidden], #sync-btn[hidden] { display: none; }
 .env-row .icon-btn:disabled { opacity: .35; }
 @media print { .env-wrap { display: none; } }
 
 .report-note { margin: -6px 0 12px; }
-.env-row .env-token { grid-column: 1 / -1; font-size: 1rem; }
 
 .link-btn { align-self: flex-start; padding: 6px 0; border: 0; background: none; color: var(--accent); font-weight: 600; text-decoration: underline; }
 .import-line { margin: 10px 0 4px; font-weight: 600; }
