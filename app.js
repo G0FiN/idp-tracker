@@ -1,4 +1,4 @@
-/* idp-tracker-v1.7.0 */
+/* idp-tracker-v1.8.0 */
 const STORAGE_KEY = 'idp_tracker_items_v1';
 const ENVS_KEY = 'idp_tracker_envs_v1';
 const itemsKey = (id) => `idp_tracker_items_v2_${id}`;
@@ -91,7 +91,6 @@ const syncStatusEl = document.getElementById('sync-status');
 const syncBtn = document.getElementById('sync-btn');
 const settingsBtn = document.getElementById('settings-btn');
 const settingsDialog = document.getElementById('settings-dialog');
-const settingsForm = document.getElementById('settings-form');
 const closeSettingsBtn = document.getElementById('close-settings-btn');
 const envSwitch = document.getElementById('env-switch');
 const envMenu = document.getElementById('env-menu');
@@ -265,8 +264,11 @@ settingsBtn.addEventListener('click', () => {
   envBefore = envState.list.map((e) => ({ ...e }));
   envDraft = envState.list.map((e) => ({ ...e }));
   envOpen = null;
+  showSettingsSection(null);
   renderEnvEditor();
   renderAccount();
+  feedbackStatus.textContent = '';
+  renderFeedbackSection();
   backupFeedback.textContent = '';
   settingsDialog.showModal();
 });
@@ -401,12 +403,59 @@ importJsonInput.addEventListener('change', async (e) => {
   showImportResult(added.length ? 'Import finished' : 'Nothing new to import', groups);
 });
 
-closeSettingsBtn.addEventListener('click', () => {
-  settingsDialog.close();
-});
+closeSettingsBtn.addEventListener('click', () => settingsDialog.close());
 
-settingsForm.addEventListener('submit', (e) => {
-  e.preventDefault();
+// BL-069: Settings is a list of sections with their values; a tap opens one on its own screen.
+// Back (the arrow, Escape or the phone's Back) goes one step back; a tap outside or the cross closes Settings.
+const settingsBack = document.getElementById('settings-back');
+const settingsList = document.getElementById('settings-list');
+let settingsOpen = null;
+function renderSettingsValues() {
+  document.getElementById('value-appearance').textContent = document.documentElement.dataset.theme === 'light' ? 'Light' : 'Dark';
+  const active = activeEnv();
+  document.getElementById('value-environments').textContent = `${envState.list.length} · ${active.name}`;
+  const v = document.querySelector('script[src*="app.js?v="]');
+  document.getElementById('value-about').textContent = v ? `Version ${new URL(v.src, location.href).searchParams.get('v')}` : '';
+  if (typeof renderAccountValue === 'function') renderAccountValue();
+}
+function showSettingsSection(name) {
+  settingsOpen = name;
+  settingsList.hidden = Boolean(name);
+  let title = 'Settings';
+  document.querySelectorAll('.settings-section').forEach((sec) => {
+    sec.hidden = sec.dataset.section !== name;
+    if (!sec.hidden) title = sec.dataset.title;
+  });
+  settingsBack.hidden = !name;
+  document.getElementById('settings-heading').textContent = title;
+  if (!name) renderSettingsValues();
+}
+settingsList.addEventListener('click', (e) => {
+  const row = e.target.closest('.settings-row');
+  if (!row) return;
+  showSettingsSection(row.dataset.section);
+  const first = document.querySelector(`.settings-section[data-section="${row.dataset.section}"]`).querySelector('button:not([hidden]), input, summary');
+  if (first && row.dataset.section !== 'environments') first.focus();
+});
+function settingsStepBack() {
+  if (settingsOpen === 'environments' && envOpen) {
+    const out = document.getElementById('env-back') || document.getElementById('env-cancel');
+    if (out) { out.click(); return; }
+  }
+  if (settingsOpen) {
+    const was = settingsOpen;
+    showSettingsSection(null);
+    settingsList.querySelector(`[data-section="${was}"]`).focus();
+    return;
+  }
+  settingsDialog.close();
+}
+settingsBack.addEventListener('click', settingsStepBack);
+settingsDialog.addEventListener('close', () => { commitEnvs(); envOpen = null; });
+
+// BL-069: every change of the environments is applied at once (Create, Delete, leaving a name, closing Settings)
+function commitEnvs() {
+  if (envFields(envDraft) === envFields(envBefore)) return;
   // Only what was changed here is applied: a sync may have added or renamed environments while Settings were open
   const before = new Map(envBefore.map((env) => [env.id, env.name]));
   const removed = new Set(envBefore.filter((env) => !envDraft.some((d) => d.id === env.id)).map((env) => env.id));
@@ -426,14 +475,14 @@ settingsForm.addEventListener('submit', (e) => {
   });
   const old = new Map(envState.list.map((env) => [env.id, env.name]));
   const changes = [...[...removed].map((id) => ({ id, removed: true })), ...list.filter((env) => old.get(env.id) !== env.name)];
-  envOpen = null;
   removed.forEach(dropLocalEnv); // BL-049: its waiting and refused changes go too
-  settingsDialog.close();
   setEnvironments(list);
   renderAll();
   updateSyncLabel();
   pushEnvironments(changes);
-});
+  envBefore = envState.list.map((env) => ({ ...env }));
+  envDraft = envState.list.map((env) => ({ ...env }));
+}
 
 // Environments: each has its own activities
 function loadEnvState() {
@@ -606,7 +655,7 @@ let envDraft = [];
 let envBefore = [];
 
 // BL-002: Settings show the names; a tap opens the details (name, colour, Delete) in the same dialog.
-// Changes stay in the draft until Save, so Cancel and closing Settings keep working as before.
+// BL-069: a change is applied at once: Create, Delete, and a new name when you leave it or close Settings.
 let envOpen = null; // null: the list; an environment of the draft; or { isNew: true, ... } while creating one
 
 function renderEnvEditor() {
@@ -642,7 +691,7 @@ function renderEnvDetails(env) {
   const colour = el('p', 'env-colour');
   colour.append(el('span', '', 'Colour'), envDot(env), el('span', 'hint', 'Given automatically'));
   const actions = el('div', 'modal-actions env-detail-actions');
-  const back = () => { envOpen = null; renderEnvEditor(); envEditor.querySelector(`[data-id="${env.id}"]`)?.focus(); };
+  const back = () => { envOpen = null; commitEnvs(); renderEnvEditor(); envEditor.querySelector(`[data-id="${env.id}"]`)?.focus(); };
   if (env.isNew) {
     const cancel = el('button', 'secondary-btn', 'Cancel');
     cancel.type = 'button'; cancel.id = 'env-cancel';
@@ -671,7 +720,7 @@ function renderEnvDetails(env) {
         const note = waiting ? ` ${waiting} change(s) not yet uploaded will be lost.` : '';
         if (!window.confirm(`Remove "${env.name}" and its ${count} activities ${account ? 'from all your devices' : 'from this device'}?${note}`)) return;
         envDraft = envDraft.filter((d) => d !== env);
-        envOpen = null; renderEnvEditor();
+        envOpen = null; commitEnvs(); renderEnvEditor();
       });
       actions.append(remove);
     }
@@ -740,7 +789,7 @@ editForm.addEventListener('submit', async (e) => {
 // BL-040: a tap outside a dialog, Escape and the phone's Back act like Cancel. A dialog with changes asks first.
 const discardDialog = document.getElementById('discard-dialog');
 let discardThen = null;
-function closeOnOutside(dialog, isDirty, onClose) {
+function closeOnOutside(dialog, isDirty, onClose, onCancel) {
   const close = () => { dialog.close(); if (onClose) onClose(); };
   const requestClose = () => {
     if (!isDirty()) { close(); return; }
@@ -756,7 +805,7 @@ function closeOnOutside(dialog, isDirty, onClose) {
   let downOutside = false;
   dialog.addEventListener('pointerdown', (e) => { downOutside = outside(e); });
   dialog.addEventListener('click', (e) => { if (downOutside && outside(e)) requestClose(); downOutside = false; });
-  dialog.addEventListener('cancel', (e) => { e.preventDefault(); requestClose(); });
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); (onCancel || requestClose)(); }); // onCancel: Escape or Back steps back instead
 }
 closeOnOutside(discardDialog, () => false, () => { discardThen = null; }); // outside, Escape or Back = Keep editing
 document.getElementById('discard-keep').addEventListener('click', () => { discardDialog.close(); discardThen = null; });
@@ -772,12 +821,63 @@ function editIsDirty() {
     || document.getElementById('edit-status').value !== item.status;
 }
 const envFields = (list) => JSON.stringify(list.map((e) => [e.id, e.name]));
-// A new environment typed but not created yet counts as a change too (BL-002)
-const envDirty = () => envFields(envDraft) !== envFields(envBefore) || Boolean(envOpen && envOpen.isNew && envOpen.name.trim());
 closeOnOutside(editDialog, editIsDirty);
-closeOnOutside(settingsDialog, envDirty);
+closeOnOutside(settingsDialog, () => false, null, settingsStepBack); // BL-069: nothing waits for a Save
 closeOnOutside(importDialog, () => false);
 closeOnOutside(helpDialog, () => false);
+
+// BL-008: feedback (Settings). The version, environment and device are added; never activities.
+const feedbackDialog = document.getElementById('feedback-dialog');
+const feedbackSubject = document.getElementById('feedback-subject');
+const feedbackText = document.getElementById('feedback-text');
+const feedbackError = document.getElementById('feedback-error');
+const feedbackStatus = document.getElementById('feedback-status');
+const feedbackIsDirty = () => Boolean(feedbackSubject.value.trim() || feedbackText.value.trim());
+function renderFeedbackSection() {
+  document.getElementById('row-feedback').hidden = !IDP_CONFIG.api;
+  const waiting = typeof feedbackWaiting === 'function' ? feedbackWaiting() : 0;
+  if (waiting) feedbackStatus.textContent = `${waiting} feedback waiting to be sent.`;
+}
+document.getElementById('feedback-btn').addEventListener('click', () => {
+  document.getElementById('feedback-form').reset();
+  feedbackError.textContent = '';
+  const d = feedbackDetails();
+  document.getElementById('feedback-details').textContent = `Added automatically: app ${d.version}, environment "${d.environment}", ${d.device}. Never your activities.`;
+  feedbackDialog.showModal();
+  feedbackSubject.focus();
+});
+document.getElementById('feedback-cancel').addEventListener('click', () => {
+  if (!feedbackIsDirty()) { feedbackDialog.close(); return; }
+  discardThen = () => feedbackDialog.close();
+  discardDialog.showModal();
+});
+closeOnOutside(feedbackDialog, feedbackIsDirty);
+document.getElementById('feedback-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const title = feedbackSubject.value.trim();
+  const description = feedbackText.value.trim();
+  if (!title || !description) {
+    feedbackError.textContent = !title ? 'Write a short title.' : 'Write what happened or what you would like.';
+    (!title ? feedbackSubject : feedbackText).focus();
+    return;
+  }
+  const type = document.querySelector('input[name="feedback-type"]:checked').value;
+  let id;
+  try {
+    id = queueFeedback({ type, title, description });
+  } catch (_) {
+    feedbackError.textContent = 'Storage full or blocked: the feedback could not be saved. Try again later.';
+    return;
+  }
+  feedbackDialog.close();
+  feedbackStatus.textContent = 'Sending...';
+  const result = await deliverFeedback(id);
+  feedbackStatus.textContent = {
+    sent: 'Thank you! Your feedback was sent.',
+    offline: 'Saved. It will be sent when you are online.',
+    signin: 'Saved. It will be sent once you sign in (Account, above).'
+  }[result];
+});
 
 // Item actions
 async function updateItemStatus(id, newStatus) {

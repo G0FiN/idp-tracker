@@ -4,6 +4,17 @@ What changed in IDP Tracker, for the people who use it. Newest first, one short 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-21
+
+### Changed
+- Settings open on a short list of sections with their values; each opens on its own screen, and every change is saved at once (no Save button).
+
+### Added
+- Settings have "Send feedback": report a bug or suggest an idea to the team; it is sent when you are online.
+
+### Fixed
+- The app opens (online) even when the browser's storage for offline files is broken.
+
 ## [1.7.0] - 2026-12-20
 
 ### Changed

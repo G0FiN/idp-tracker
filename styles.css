@@ -1,4 +1,4 @@
-/* idp-tracker-v1.7.0 */
+/* idp-tracker-v1.8.0 */
 /* Dark is the default theme; light is opt-in from Settings */
 :root {
   color-scheme: dark;
@@ -170,6 +170,12 @@ button { cursor: pointer; transition: background-color .15s, color .15s; }
 .meeting-form .field { flex: 1; min-width: 150px; }
 .meetings-block .form-error { margin: 0; color: #f0626a; font-size: .85rem; }
 .meetings-block .form-error:empty { display: none; }
+/* BL-008: feedback */
+.feedback-type { display: flex; gap: 8px; margin-bottom: 12px; }
+.feedback-type label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.feedback-type label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#feedback-dialog .form-error { margin: 0; color: #f0626a; font-size: .85rem; }
+#feedback-dialog .form-error:empty, #feedback-status:empty { display: none; }
 .meeting-edit .danger-btn { margin-right: 0; }
 .oneonone-compare { margin: 12px 0 4px; overflow-x: auto; }
 .compare-table { width: 100%; border-collapse: collapse; font-size: .82rem; }

@@ -1,4 +1,4 @@
-/* idp-tracker-v1.7.0 */
+/* idp-tracker-v1.8.0 */
 .switch-row { display: flex; justify-content: space-between; align-items: center; }
 .switch { position: relative; width: 56px; height: 32px; border: 0; border-radius: 99px; background: var(--raised); }
 .switch[aria-checked="true"] { background: var(--accent); }
@@ -107,3 +107,16 @@
 .edit-btn { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); }
 .edit-btn:hover { background: var(--raised); }
 .activity-card.holding .edit-btn { opacity: 0; }
+
+/* BL-069: Settings as a list of sections, each on its own screen */
+.settings-card { min-height: min(420px, 80vh); }
+.settings-head { display: flex; align-items: center; gap: 8px; margin: -4px -4px 0; }
+.settings-head h3 { flex: 1; font-size: 1.1rem; }
+.settings-back, .settings-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font-size: 1.6rem; line-height: 1; }
+.settings-back { color: var(--accent); }
+.settings-list { display: flex; flex-direction: column; gap: 8px; }
+.settings-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); color: var(--text); text-align: left; font-weight: 600; }
+.settings-row > span:first-child { flex: 1; }
+.settings-value { color: var(--muted); font-weight: 400; font-size: .9rem; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-section { display: flex; flex-direction: column; gap: 12px; }
+.settings-section[hidden], .settings-list[hidden], .settings-row[hidden] { display: none; }

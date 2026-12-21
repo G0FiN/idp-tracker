@@ -1,15 +1,15 @@
-const CACHE_NAME = 'idp-tracker-v1.7.0';
+const CACHE_NAME = 'idp-tracker-v1.8.0';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=1.7.0',
-  './fx.css?v=1.7.0',
-  './config.js?v=1.7.0',
-  './app.js?v=1.7.0',
-  './sync.js?v=1.7.0',
-  './fx.js?v=1.7.0',
-  './install.js?v=1.7.0',
-  './updates.js?v=1.7.0',
+  './styles.css?v=1.8.0',
+  './fx.css?v=1.8.0',
+  './config.js?v=1.8.0',
+  './app.js?v=1.8.0',
+  './sync.js?v=1.8.0',
+  './fx.js?v=1.8.0',
+  './install.js?v=1.8.0',
+  './updates.js?v=1.8.0',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
@@ -37,11 +37,13 @@ async function checkVersion(url, res) {
 
 // The only place that writes the cache: everything or nothing. If it fails, the old worker stays
 // with its complete cache, and the browser tries again later.
+// A broken cache storage of the browser (BL-059) does not stop the install: the app then simply loads from the network.
 async function precache() {
   const files = await Promise.all(ASSETS.map(download));
   await Promise.all(files.map((res, i) => checkVersion(ASSETS[i], res)));
-  const cache = await caches.open(CACHE_NAME);
-  await Promise.all(files.map((res, i) => cache.put(ASSETS[i], res)));
+  let cache;
+  try { cache = await caches.open(CACHE_NAME); } catch (_) { return; }
+  await Promise.all(files.map((res, i) => cache.put(ASSETS[i], res))).catch(() => {});
 }
 
 // Nice to have offline, but it must never hold up a version: neither by an error nor by hanging
@@ -59,7 +61,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    ).catch(() => {})
   );
   self.clients.claim();
 });
@@ -73,11 +75,12 @@ self.addEventListener('fetch', (event) => {
   // A page opened with parameters (a shared link) is the same index.html
   const ignoreSearch = event.request.mode === 'navigate';
   // Only this version's cache: an older one may still exist for a moment
-  const stored = () => caches.open(CACHE_NAME).then((cache) => cache.match(event.request, { ignoreSearch }));
+  // A broken cache storage (BL-059) counts as "not stored": the request goes to the network
+  const stored = () => caches.open(CACHE_NAME).then((cache) => cache.match(event.request, { ignoreSearch })).catch(() => undefined);
   const network = () => fetch(event.request, { cache: 'no-cache' }).then(
     // A server in trouble (404, 503) is no reason to show an error instead of the app
     async (response) => (response.status >= 400 && await stored()) || response,
-    stored
+    async (err) => { const hit = await stored(); if (hit) return hit; throw err; }
   );
   // A versioned address always means the same content, so the checked copy comes first: a stored page never gets
   // files of another version. Everything else, above all the page, comes from the network while there is one.

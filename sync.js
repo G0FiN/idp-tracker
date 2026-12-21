@@ -1,13 +1,13 @@
-/* idp-tracker-v1.7.0 */
+/* idp-tracker-v1.8.0 */
 // Signing in and syncing with the server (BL-014). app.js keeps the activities on the device; this file sends and receives them.
 // Every change is stored on the device and queued first, then sent. The server decides which change is the newest (server/lib/sync.js).
 const ACCOUNT_KEY = 'idp_tracker_account_v1';
 const ENV_OUTBOX_KEY = 'idp_tracker_env_outbox_v1';
 const MEET_OUTBOX_KEY = 'idp_tracker_meet_outbox_v1'; // BL-017: changes of 1-1 dates, { env, id, date, updatedAt } or { env, id, deletedAt }
+const FEEDBACK_OUTBOX_KEY = 'idp_tracker_feedback_outbox_v1'; // BL-008: feedback not sent yet, { id, type, title, description, version, environment, device }
 const BATCH = 200; // the most changes the server takes at once
 const BATCH_CHARS = 1000000;
 
-const accountSection = document.getElementById('account-section');
 const accountInfo = document.getElementById('account-info');
 const googleButton = document.getElementById('google-button');
 const signOutBtn = document.getElementById('sign-out-btn');
@@ -213,6 +213,7 @@ async function runSync(show) {
       saveAccount();
       if (!data.more && !hasQueued() && !(knowsMeetings && readList(MEET_OUTBOX_KEY).length)) break;
     }
+    await sendFeedbackQueue(token);
     retryRound = 0;
     updateSyncLabel();
   } catch (err) {
@@ -440,9 +441,14 @@ function showSignInError(err) {
     : 'Signing in needs a connection to the server.';
 }
 
+function renderAccountValue() {
+  document.getElementById('value-account').textContent = !account ? 'Not signed in' : account.token ? account.email : 'Sign in again';
+}
+
 // Settings call this when they open
 async function renderAccount() {
-  accountSection.hidden = !IDP_CONFIG.api;
+  document.getElementById('row-account').hidden = !IDP_CONFIG.api; // BL-069: a section of Settings
+  renderAccountValue();
   if (!IDP_CONFIG.api) return;
   signOutBtn.hidden = !account;
   googleButton.replaceChildren();
@@ -489,6 +495,7 @@ signOutBtn.addEventListener('click', () => {
   localStorage.removeItem(ACCOUNT_KEY); // first, so a sync in progress stores nothing more
   localStorage.removeItem(ENV_OUTBOX_KEY);
   localStorage.removeItem(MEET_OUTBOX_KEY);
+  localStorage.removeItem(FEEDBACK_OUTBOX_KEY);
   envState.list.forEach((env) => dropLocalEnv(env.id));
   if (token) requestJson('/api/session', { method: 'DELETE', token }).catch(() => {});
   if (window.google) google.accounts.id.disableAutoSelect();
@@ -513,5 +520,45 @@ window.addEventListener('storage', (e) => {
 });
 
 syncBtn.hidden = !IDP_CONFIG.api;
+
+// ---- BL-008: feedback. Waits on the device like a change, and is sent once with the next sync.
+// The server stores it once per id, so a send whose answer was lost does no harm.
+async function sendFeedbackQueue(token) {
+  for (const fb of readList(FEEDBACK_OUTBOX_KEY)) {
+    try {
+      await requestJson('/api/feedback', { body: fb, token });
+    } catch (err) {
+      if (!(err instanceof ServerError) || !err.status || err.status === 401 || err.status >= 500 || err.status === 429) throw err;
+      // the server refused it as it is (it will never take it): not kept forever
+    }
+    writeList(FEEDBACK_OUTBOX_KEY, readList(FEEDBACK_OUTBOX_KEY).filter((x) => x.id !== fb.id));
+  }
+}
+const feedbackWaiting = () => readList(FEEDBACK_OUTBOX_KEY).length;
+function appVersion() {
+  const tag = document.querySelector('script[src*="sync.js?v="]');
+  return tag ? new URL(tag.src, location.href).searchParams.get('v') : 'unknown';
+}
+function deviceName() {
+  const ua = navigator.userAgent;
+  const os = [['Android', /Android/], ['iPhone', /iPhone/], ['iPad', /iPad/], ['Windows', /Windows/], ['Mac', /Macintosh/], ['Linux', /Linux/]].find(([, re]) => re.test(ua));
+  const browser = [['Edge', /Edg\//], ['Samsung Internet', /SamsungBrowser/], ['Firefox', /Firefox|FxiOS/], ['Chrome', /Chrome|CriOS/], ['Safari', /Safari/]].find(([, re]) => re.test(ua));
+  const installed = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches ? ', installed' : '';
+  return `${os ? os[0] : 'other system'}, ${browser ? browser[0] : 'other browser'}${installed}`;
+}
+const feedbackDetails = () => ({ version: appVersion(), environment: activeEnv().name, device: deviceName() });
+// Stores it on the device (throws when storage is full), then deliverFeedback tries to send it at once
+function queueFeedback({ type, title, description }) {
+  const id = (crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  mustStore(FEEDBACK_OUTBOX_KEY, [...readList(FEEDBACK_OUTBOX_KEY), { id, type, title, description, ...feedbackDetails() }]);
+  return id;
+}
+// 'sent', 'offline' (waits for the connection) or 'signin' (waits for a sign-in)
+async function deliverFeedback(id) {
+  account = readAccount();
+  if (!account || !account.token) return 'signin';
+  await syncNow();
+  return readList(FEEDBACK_OUTBOX_KEY).some((x) => x.id === id) ? 'offline' : 'sent';
+}
 updateSyncLabel();
 syncNow(true);

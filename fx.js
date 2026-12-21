@@ -1,4 +1,4 @@
-/* idp-tracker-v1.7.0 */
+/* idp-tracker-v1.8.0 */
 // Interaction effects. Loaded after app.js and hooks into its functions.
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const $ = (s) => document.querySelector(s);
@@ -12,6 +12,7 @@ toggle.addEventListener('click', () => {
   applyTheme(theme);
   toggle.classList.add('moved');
   syncToggle();
+  renderSettingsValues(); // BL-069
 });
 syncToggle();
 

@@ -28,8 +28,8 @@
       setTimeout(() => { if ('install' in mark) mark.install = 'late'; }, 3000);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=1.7.0" />
-  <link rel="stylesheet" href="fx.css?v=1.7.0" />
+  <link rel="stylesheet" href="styles.css?v=1.8.0" />
+  <link rel="stylesheet" href="fx.css?v=1.8.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -237,57 +237,66 @@
 
   <!-- Settings Modal -->
   <dialog id="settings-dialog" class="modal">
-    <form id="settings-form" method="dialog" class="modal-card">
-      <h3>Appearance</h3>
-      <div class="switch-row"><span id="theme-label">Dark mode</span><button id="theme-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="theme-label"><i></i></button></div>
+    <!-- BL-069: a list of sections with their values; each opens on its own screen; every change is saved at once -->
+    <div id="settings-form" class="modal-card settings-card">
+      <div class="settings-head">
+        <button id="settings-back" type="button" class="settings-back" aria-label="Back to Settings" hidden>‹</button>
+        <h3 id="settings-heading">Settings</h3>
+        <button id="close-settings-btn" type="button" class="settings-close" aria-label="Close Settings">×</button>
+      </div>
 
-      <hr class="divider" />
+      <nav id="settings-list" class="settings-list" aria-label="Settings">
+        <button type="button" class="settings-row" data-section="appearance"><span>Appearance</span><span class="settings-value" id="value-appearance"></span><span class="env-chevron">›</span></button>
+        <button type="button" class="settings-row" data-section="account" id="row-account" hidden><span>Account</span><span class="settings-value" id="value-account"></span><span class="env-chevron">›</span></button>
+        <button type="button" class="settings-row" data-section="environments"><span>Environments</span><span class="settings-value" id="value-environments"></span><span class="env-chevron">›</span></button>
+        <button type="button" class="settings-row" data-section="data"><span>Your data</span><span class="settings-value">Export, import</span><span class="env-chevron">›</span></button>
+        <button type="button" class="settings-row" data-section="feedback" id="row-feedback" hidden><span>Feedback</span><span class="settings-value" id="value-feedback">Bug or idea</span><span class="env-chevron">›</span></button>
+        <button type="button" class="settings-row" data-section="about"><span>About</span><span class="settings-value" id="value-about"></span><span class="env-chevron">›</span></button>
+      </nav>
 
-      <section id="account-section" class="account" hidden>
-        <h3>Account</h3>
+      <section class="settings-section" data-section="appearance" data-title="Appearance" hidden>
+        <div class="switch-row"><span id="theme-label">Dark mode</span><button id="theme-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="theme-label"><i></i></button></div>
+      </section>
+
+      <section id="account-section" class="settings-section account" data-section="account" data-title="Account" hidden>
         <p id="account-info" class="hint" aria-live="polite"></p>
         <div id="google-button"></div>
         <button id="sign-out-btn" type="button" class="secondary-btn" hidden>Sign out</button>
-        <hr class="divider" />
       </section>
 
-      <h3>Environments</h3>
-      <p class="hint">
-        Each environment keeps its own activities, for example Main and Test.
-      </p>
-      <div id="env-editor" class="env-editor"></div>
+      <section class="settings-section" data-section="environments" data-title="Environments" hidden>
+        <p class="hint">Each environment keeps its own activities, for example Main and Test.</p>
+        <div id="env-editor" class="env-editor"></div>
+      </section>
 
-      <hr class="divider" />
+      <section class="settings-section" data-section="data" data-title="Your data" hidden>
+        <p class="hint">Export your activities to a JSON file or restore from a previous backup.</p>
+        <div class="backup-actions">
+          <button id="export-json-btn" type="button" class="secondary-btn">Export JSON</button>
+          <button id="import-json-btn" type="button" class="secondary-btn">Import JSON</button>
+          <input id="import-json-input" type="file" accept="application/json,.json" hidden />
+        </div>
+        <button id="import-help-btn" type="button" class="link-btn">Import file format</button>
+        <p id="backup-feedback" class="hint" aria-live="polite"></p>
+      </section>
 
-      <h3>Local Backup (JSON)</h3>
-      <p class="hint">
-        Export your activities to a JSON file or restore from a previous backup.
-      </p>
-      <div class="backup-actions">
-        <button id="export-json-btn" type="button" class="secondary-btn">Export JSON</button>
-        <button id="import-json-btn" type="button" class="secondary-btn">Import JSON</button>
-        <input id="import-json-input" type="file" accept="application/json,.json" hidden />
-      </div>
-      <button id="import-help-btn" type="button" class="link-btn">Import file format</button>
-      <p id="backup-feedback" class="hint" aria-live="polite"></p>
+      <section id="feedback-section" class="settings-section" data-section="feedback" data-title="Feedback" hidden>
+        <p class="hint">Found a bug or have an idea? Tell the team.</p>
+        <button id="feedback-btn" type="button" class="secondary-btn">Send feedback</button>
+        <p id="feedback-status" class="hint" aria-live="polite"></p>
+      </section>
 
-      <hr class="divider" />
-
-      <h3>About</h3>
-      <p id="about-version"></p>
-      <button id="update-check-btn" type="button" class="secondary-btn">Check for updates</button>
-      <button id="update-install-btn" type="button" class="secondary-btn" hidden>Update</button>
-      <p id="update-result" class="hint" aria-live="polite"></p>
-      <details id="whats-new" class="changelog">
-        <summary>What's new</summary>
-        <div id="changelog"></div>
-      </details>
-
-      <div class="modal-actions">
-        <button id="close-settings-btn" type="button" class="secondary-btn">Cancel</button>
-        <button type="submit" class="primary-btn">Save</button>
-      </div>
-    </form>
+      <section class="settings-section" data-section="about" data-title="About" hidden>
+        <p id="about-version"></p>
+        <button id="update-check-btn" type="button" class="secondary-btn">Check for updates</button>
+        <button id="update-install-btn" type="button" class="secondary-btn" hidden>Update</button>
+        <p id="update-result" class="hint" aria-live="polite"></p>
+        <details id="whats-new" class="changelog">
+          <summary>What's new</summary>
+          <div id="changelog"></div>
+        </details>
+      </section>
+    </div>
   </dialog>
 
   <dialog id="import-dialog" class="modal" aria-labelledby="import-title">
@@ -338,6 +347,25 @@
       <p class="hint">Full contract, schema and an AI prompt: <a href="docs/import-contract.md" target="_blank" rel="noopener">docs/import-contract.md</a></p>
       <div class="modal-actions"><button id="help-ok" type="button" class="primary-btn">Close</button></div>
     </div>
+  </dialog>
+
+  <!-- BL-008: feedback, sent through the server to the team's backlog -->
+  <dialog id="feedback-dialog" class="modal" aria-labelledby="feedback-title">
+    <form id="feedback-form" class="modal-card" novalidate>
+      <h3 id="feedback-title">Send feedback</h3>
+      <div class="feedback-type" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="feedback-type" value="bug" checked /> Bug</label>
+        <label><input type="radio" name="feedback-type" value="suggestion" /> Suggestion</label>
+      </div>
+      <label class="field"><span>Title *</span><input id="feedback-subject" type="text" maxlength="120" autocomplete="off" /></label>
+      <label class="field"><span>Description *</span><textarea id="feedback-text" rows="5" maxlength="4000"></textarea></label>
+      <p id="feedback-details" class="hint"></p>
+      <p id="feedback-error" class="form-error" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button id="feedback-cancel" type="button" class="secondary-btn">Cancel</button>
+        <button id="feedback-send" type="submit" class="primary-btn">Send</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- BL-040: asked before a tap outside, Escape or Back would lose changes -->
@@ -394,11 +422,11 @@
     </div>
   </dialog>
 
-  <script src="config.js?v=1.7.0"></script>
-  <script src="app.js?v=1.7.0"></script>
-  <script src="sync.js?v=1.7.0"></script>
-  <script src="fx.js?v=1.7.0"></script>
-  <script src="install.js?v=1.7.0" onerror="delete document.documentElement.dataset.install"></script>
-  <script src="updates.js?v=1.7.0"></script>
+  <script src="config.js?v=1.8.0"></script>
+  <script src="app.js?v=1.8.0"></script>
+  <script src="sync.js?v=1.8.0"></script>
+  <script src="fx.js?v=1.8.0"></script>
+  <script src="install.js?v=1.8.0" onerror="delete document.documentElement.dataset.install"></script>
+  <script src="updates.js?v=1.8.0"></script>
 </body>
 </html>
